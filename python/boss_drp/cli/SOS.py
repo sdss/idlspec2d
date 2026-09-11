@@ -24,7 +24,7 @@ from boss_drp.cli.boss_drp.tools import run_sdR_hdrfix, run_flag_manual_cal
 from boss_drp.cli.boss_drp.run import run_boss_arcs_to_trace as _run_boss_arcs_to_trace
 from boss_drp.sos.sos_classes import SOS_config
 from boss_drp.utils import jdate
-from boss_drp.utils.argparse_help import full_help_callback, OrderedGroup
+from boss_drp.utils.argparse_help import full_help_callback, OrderedGroup, AttrDict
 from astropy.time import Time
 import numpy as np
 import time
@@ -496,6 +496,46 @@ def run_log(mjd, yesterday, long_, new_ref, hide_hartmann, hart_raw, hide_error,
 
 tools.add_command(run_sdR_hdrfix)
 tools.add_command(run_flag_manual_cal)
+
+obs_env = (os.getenv('OBSERVATORY') or '').lower()
+def flagbad_cmds():
+    def decorate(fn):
+        fn = click.argument('mjd')(fn)
+        fn = click.option("-t","--redoMode", "mode", flag_value="redoMode", default=None,
+                       help="Save outputs of MJD or exposure to sosredo")(fn)
+        fn = click.option("-d","--test", "mode", flag_value="test", default=None, 
+                          help="Save outputs and logs to sosredo/dev")(fn)
+
+        #fn = click.option('-s','--sosdir')(fn)
+        fn = click.option('-e','--exposure')(fn)
+        req = True if ((obs_env == '') or (obs_env is None)) else False
+        hidden = True if MOUNTAIN else False
+        fn = click.option('--obs', type=click.Choice(['APO', 'LCO'], case_sensitive=False),
+                          envvar='OBSERVATORY', required=req, help='Observatory', hidden = hidden, )(fn)
+        fn = click.option('-p','--print-only', 'printonly', is_flag=True, 
+                          help="Only print the bad exposures, but don't add to header fix file")(fn)
+        fn = click.option('--flavor',
+              type=click.Choice(['flat','arc','science','dark','bias']),
+              help='Type/Flavor of exposure', case_sensitive=False)(fn)
+        return fn
+    return decorate
+        
+
+@tools.command(name='flagbad', context_settings={"help_option_names": ["-h", "--help"], 
+                                                 "max_content_width": 150}) 
+@flagbad_cmds()
+@click.pass_context
+def run_flagbad(ctx, **kwrds):
+    """Flag Bad Exposures by setting QUALITY header flag to bad"""
+    from boss_drp.sos.sdR_hdrfix import flag_bad
+    args = AttrDict(ctx.params)
+    redo = True if args.mode == 'redoMode' else False
+    test = True if args.mode == 'test' else False
+    utah = False if MOUNTAIN else True
+    SOS_config.setup(redo=redo, test=test, utah=utah)
+
+    flag_bad(args.mjd, SOS_config.sosdir, exposure=args.exposure, obs=args.obs, 
+             flavor = args.flavor, print_only=args.printonly )
 
 
 mountain_opt = click.Option(

@@ -107,7 +107,7 @@ def fixSOSlog(frame,mjd,quality,obs, print_func=print):
             if lock(f'{lf}', pause = 5):
                 try:
                     with fits.open(lf, mode='update') as hdul:
-                        print_runc(f'Updating {lf}')
+                        print_func(f'Updating {lf}')
                         for ext in [1,2,3,4]:
                             try:
                                 hdul[ext]
@@ -148,19 +148,25 @@ class Range(object):
         return '{{{0} - {1}}}'.format(self.start, self.end)
 
 
-
+#These failures are not flagged any other way and need to be flagged here
 _failures = {'SCIENCE':['ABORT: Reject science as too bright'],
              'FLAT':[r'WARNING: Reject flat as too faint',
                      r'WARNING: Reject flat: \d+(?:\.\d+)?% bad pixels',
                      r'WARNING: Reject flat: \d+(?:\.\d+)? saturated rows'],
              'ARC':[r'WARNING: Reject arc: \d+(?:\.\d+)?% bad pixels',
-                    r'WARNING: Reject arc: \d+(?:\.\d+)? saturated rows']
+                    r'WARNING: Reject arc: \d+(?:\.\d+)? saturated rows'],
+             'BIAS':[r'ABORT: More than 40% of the image is rejected as bad!'],
+             'DARK':[r'ABORT: More than 40% of the image is rejected as bad!']
 }
 
+# Only check for failures if these messages are also included (if None always check)
 _aborts = {'SCIENCE':r'ABORT: Unable to reduce science exposure',
            'FLAT':r'ABORT: Unable to reduce flat',
-           'ARC':r'ABORT: Unable to reduce arc'}
+           'ARC':r'ABORT: Unable to reduce arc',
+           'DARK':None, 'BIAS':None
+}
 
+# These are already considered bad due to other header keywords
 _ignore = {'SCIENCE':[r'ABORT: Reject science: Flat-field screens are closed!',
                       r'ABORT: Reject science: Flat-field lamps turned on!',
                       r'WARNING: Hartmann doors closed'],
@@ -172,12 +178,16 @@ _ignore = {'SCIENCE':[r'ABORT: Reject science: Flat-field screens are closed!',
                  r'WARNING: Reject arc: Neither Ne nor HgCd lamps are on!',
                  r'WARNING: Reject Arc: Flat-field lamps turned on!',
                  r'WARNING: Hartmann doors closed',
-                 r'WARNING: Reject arc: Flat-field screens not closed!']}
+                 r'WARNING: Reject arc: Flat-field screens not closed!'],
+           'DARK':[], 'BIAS':[]
+}
   
 def flag_bad(mjd, sosdir='/data/boss/sos/', exposure=None,
-             obs=getenv('OBSERVATORY', 'APO'), flavor=None, 
+             obs=None, flavor=None, 
              print_only=False):
-
+    if obs is None:
+        obs = getenv('OBSERVATORY', 'APO')
+    obs = obs.upper()
     logfile = Path(sosdir) / f'{mjd}' / f'logfile-{mjd}.fits'
 
     if MOUNTAIN:
@@ -191,6 +201,9 @@ def flag_bad(mjd, sosdir='/data/boss/sos/', exposure=None,
                     return
             finally:
                 unlock(logfile)
+        else:
+            splog.info(f'Unable to lock {logfile}... skipping')
+            return
     else:
         print_only = True
         if not logfile.exists():
@@ -206,28 +219,39 @@ def flag_bad(mjd, sosdir='/data/boss/sos/', exposure=None,
     if flavor is None:
         flavors = ['SCIENCE', 'ARC', 'FLAT']
     else:
-        flavors = [flavor]
+        flavors = [flavor.upper()]
 
     fix_hdr_args = dict(clobber=False, update= False, nogit=True, print_func = splog.info)
-    for expnum in set(message['EXPNUM']):
+    for expnum in np.unique(message['EXPNUM']):
         _mess = message[message['EXPNUM'] == expnum]
-        # Determine which flavor, if any, has an abort.
-        abort_flavors = []
+
+        # Determine which flavor, if any, should be checked.
+        selected_flavor = None
 
         for _flavor in flavors:
+            abort_pattern = _aborts[_flavor]
+
+            if abort_pattern is None:
+                continue
+
             for text in _mess['TEXT']:
                 if isinstance(text, bytes):
                     text = text.decode()
 
-                if re.search(_aborts[_flavor], text):
-                    abort_flavors.append(_flavor)
+                if abort_pattern and re.search(abort_pattern, text, flags=re.IGNORECASE):
+                    selected_flavor = [_flavor]
                     break
 
         # If there is an abort, use that flavor.
-        if abort_flavors:
-            _flavor = abort_flavors[0]
-        else:
-            continue
+        if selected_flavor is None:
+            if flavor is None:
+                # No gated failure found.
+                # Only fall back to DARK/BIAS when no specific flavor was requested.
+                selected_flavor = ['DARK','BIAS']
+            elif flavor.upper() in ['DARK','BIAS']:
+                selected_flavor = [flavor.upper()]
+            else:
+                continue
         if obs== 'LCO':
             cameras = set(['b2','r2'])
         elif obs == 'APO' and int(mjd) < 59145:
@@ -249,8 +273,8 @@ def flag_bad(mjd, sosdir='/data/boss/sos/', exposure=None,
                     text = text.decode()
 
                 if any(
-                    re.search(pattern, text)
-                    for _flavor in flavors
+                    re.search(pattern, text, flags=re.IGNORECASE)
+                    for _flavor in selected_flavor
                     for pattern in _ignore[_flavor]
                 ):
                     ignore = True
@@ -266,9 +290,9 @@ def flag_bad(mjd, sosdir='/data/boss/sos/', exposure=None,
 
                 matches = [
                     pattern
-                    for _flavor in flavors
+                    for _flavor in selected_flavor
                     for pattern in _failures[_flavor]
-                    if re.search(pattern, text)
+                    if re.search(pattern, text, flags=re.IGNORECASE)
                 ]
 
                 if matches:
@@ -280,25 +304,25 @@ def flag_bad(mjd, sosdir='/data/boss/sos/', exposure=None,
         if failed_cameras == cameras:
             if not print_only:
                 fixhdr( expnum, {'quality': 'bad'}, obs, camera='??', **fix_hdr_args)
-            splog.info(f'OPHDRFIX sdR-??-{int(expnum):08d} QUALITY bad')
+            splog.info(f'OPHDRFIX sdR-??-{int(expnum):08d} QUALITY bad ({"/".join(selected_flavor)}; MJD:{mjd}; {obs})')
 
         # Only some cameras failed -> flag individually
         else:
             for _cam in failed_cameras:
                 if not print_only:
                     fixhdr( expnum, {'quality': 'bad'}, obs, camera=_cam, **fix_hdr_args)
-                splog.info(f'OPHDRFIX sdR-{_cam}-{int(expnum):08d} QUALITY bad')
+                splog.info(f'OPHDRFIX sdR-{_cam}-{int(expnum):08d} QUALITY bad ({"/".join(selected_flavor)}; MJD:{mjd}; {obs})')
 
-if __name__ == "__main__":
-    from glob import glob
-    for mjd_ in glob(str(Path(getenv('BOSS_SOS_S'))/'?????')): 
-        mjd_ = Path(mjd_).name
-        flag_bad(mjd_,getenv('BOSS_SOS_S'),obs='LCO',print_only=True)
+# if __name__ == "__main__":
+#     from glob import glob
+#     for mjd_ in glob(str(Path(getenv('BOSS_SOS_S'))/'?????')): 
+#         mjd_ = Path(mjd_).name
+#         flag_bad(mjd_,getenv('BOSS_SOS_S'),obs='LCO',print_only=True)
 
-    for mjd_ in glob(str(Path(getenv('BOSS_SOS_N'))/'?????')): 
-        mjd_ = Path(mjd_).name
-        flag_bad(mjd_,getenv('BOSS_SOS_N'),obs='APO',print_only=True)
+#     for mjd_ in glob(str(Path(getenv('BOSS_SOS_N'))/'?????')): 
+#         mjd_ = Path(mjd_).name
+#         flag_bad(mjd_,getenv('BOSS_SOS_N'),obs='APO',print_only=True)
 
 
 
-#LCO 60099
+# #LCO 60099
