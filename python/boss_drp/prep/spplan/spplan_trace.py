@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 from boss_drp.Config import config
 from boss_drp.utils.splog import splog
-from boss_drp.prep.spplan.tools import (build_exps, write_traceplan,
+from boss_drp.prep.spplan.tools import (build_exps, write_traceplan, plateflavors,
                                         obsTrace_mjdstart as obs_mjdstart)
 from boss_drp.field import Fieldtype, Field
 from boss_drp.utils import get_dirs, merge_ranges
@@ -114,7 +114,7 @@ def spplanTrace(flib=False, obs = None, mjd =None, sav_dir=None,
     if nmjd == 0:
         splog.info('No Valid MJDs')
         return None
-    plateflavors = ['BHM', 'BHM&MWM', 'EBOSS', 'BOSS']
+
     #---------------------------------------------------------------------------
     # Loop through each input MJD directory
 

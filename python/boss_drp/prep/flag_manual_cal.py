@@ -25,7 +25,7 @@ def flag_manual_cal(type='arc', field=None, mjd=None, obs = 'lco', expid = None,
         spManCal = Table(names=('type','field','mjd','expid'),
                          dtype=('S4','S7',int,int),
                          masked=True,  # Enable masking
-                         descriptions=("arc or flat","FieldID", "MJD", "Manual Expid"))
+                         descriptions=("arc, flat, traceflat, tracearc","FieldID", "MJD", "Manual Expid"))
     spManCal.meta =  OrderedDict({'MJD':  jdate.astype(str)+"   # Modified Julian Date of latest edit",
                                   'OBS':  str(obs)       +"     # Observatory" })
     
@@ -59,9 +59,13 @@ def check_manual_cal(type='arc', field=None, mjd=None, obs = 'lco'):
         return False, None
     
     spManCal = yanny.read_table_yanny(spManCal_file,'OPMANCAL')
-    spManCal = spManCal[(spManCal['mjd'] == int(mjd)) &
-                        (spManCal['field'] == field_to_string(field)) &
-                        (spManCal['type'] == type.lower())]
+    if 'trace' in type.lower():
+        spManCal = spManCal[(spManCal['mjd'] == int(mjd)) &
+                            (spManCal['type'] == type.lower())]
+    else:
+        spManCal = spManCal[(spManCal['mjd'] == int(mjd)) &
+                            (spManCal['field'] == field_to_string(field)) &
+                            (spManCal['type'] == type.lower())]
     if len(spManCal) > 0:
         return (True, spManCal['expid'][0] if spManCal['expid'][0] != -999 else None)
     return (False, None)

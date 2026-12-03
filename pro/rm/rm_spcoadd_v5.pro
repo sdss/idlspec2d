@@ -1033,7 +1033,6 @@ pro rm_spcoadd_v5, spframes, outputname, obs=obs, $
             catid_rm[sid_ix] = max(catid_rm[sid_ix], xidx)
             catid_ix[sid_ix] = xidx[0]
             plugmap[sid_ix].catalogid = max(catid_rm[sid_ix])
-;#TODO rest of plugmap????
        endforeach
 
        ;catid_rm = plugmap.catalogid

@@ -36,6 +36,12 @@ class MissingFiberIDs(Exception):
         self.message = message
         super().__init__(message)
 
+
+class InvalidTagWarninng(UserWarning):
+    """Unable to parse tag"""
+    pass
+
+
 lsh = lambda x,s: np.uint64(x)*np.uint64(2**s)
 
 def encode_legacy(fieldid, mjd, fiberid, tag):
@@ -99,7 +105,10 @@ def encode_tag(tag):
     elif tag.isnumeric():
         tag = tag.zfill(6)
     else:
-        print(f"WARNING: Unable to parse Tag from {tag[0]} for SDSS-V SPECOBJID; Using 000000 instead")
+        warnings.warn(
+            f"WARNING: Unable to parse Tag from `{tag[0]}` for SDSS SPECOBJID; "
+            f"Using 000000 instead",
+            InvalidTagWarninng, stacklevel=2)
         tag = '000000'
     return tag
     

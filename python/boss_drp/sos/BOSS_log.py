@@ -584,7 +584,6 @@ def send_email(obs, mjd, raw_output, email):
         client = "smtp-02.lco.cl:25"
     else:
         sender = "kronos@apo.nmsu.edu"
-        #        sender = "sdss5-bhm@apo.nmsu.edu"
         client = "mail.apo.nmsu.edu"
     
     msg = MIMEMultipart("alternative")

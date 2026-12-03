@@ -520,6 +520,9 @@ class Splog:
             self.elog_handler = None
 
     def _ensure_console_handler(self):
+        if not sys.stderr.isatty():
+            sys.excepthook = sys.__excepthook__
+
         if self.sos:
             return
 

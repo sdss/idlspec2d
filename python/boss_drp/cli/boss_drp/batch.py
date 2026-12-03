@@ -32,8 +32,8 @@ def batch():
 def config_opts(default_qc = 'readfibermap', sos=False):
     def decorator(f):
         if not sos:
-            f = click.option('--pipe_config', '--pc', 'config', default='boss_drp', help='Queue Config name')(f)
-            f = click.option('--pipe_config_file', '--pcf', 'config_file', default=None, help='Queue Config File Path')(f)
+            f = click.option('--pipe_config', '--pc', 'config', default='boss_drp', help='Pipe Config name')(f)
+            f = click.option('--pipe_config_file', '--pcf', 'config_file', default=None, help='Pipe Config File Path')(f)
         f = click.option('--queue_config', '--qc', default=default_qc, help='Queue Config name')(f)
         f = click.option('--queue_config_file', '--qcf', default=None, help='Queue Config File Path')(f)
         f = show_config_opt(f)
@@ -192,7 +192,6 @@ def run_sos(ctx, **kwrds):
     if args.show_config:
         show_config(pipe=False)
         return
-    #TODO - use config????
     slurm_SOS(**args)
 
 
@@ -260,7 +259,6 @@ def run_spTrace(ctx, obs, **kwrds):
 
 
 @batch.command(name='Summary', context_settings=dict(help_option_names=['-h', '--help'],max_content_width= 150)) 
-@click.option('--module', '-m', default = None, help = 'module file to use (ex bhm/master[default] or bhm/v6_0_9)')
 @click.option('--topdir', 'BOSS_SPECTRO_REDUX', type=str, default=None,
               help='Optional override value for the config')
 @click.option('--run2d', 'RUN2D', type=str, default=None,
@@ -269,7 +267,7 @@ def run_spTrace(ctx, obs, **kwrds):
               help='Optional override value for the config')
 @click.option('--epoch/--no-epoch', is_flag=True, default=None, help='Run for epoch Coadds')
 @click.option('--allsky/--no-allsky', is_flag=True, default=None, help='Run for custom allsky Coadds')
-@click.option('--custom', "custom_name", default=None, help='Run for epoch Coadds')
+@click.option('--custom', "custom_name", default=None, help='Run name for custom Coadds')
 @click.option("--to_fits", is_flag=True, help="Dump Parquet to fits format")
 @click.option("--keep_active", is_flag=True, help='Run "touch" on all intermediate files to keep them active')
 @click.option("--force", "--force_rebuild", "force_rebuild", is_flag=True,
@@ -329,14 +327,11 @@ def run_summary(ctx, **kwrds):
     elif args.queue_config is None: 
         args.queue_config = 'summary'
 
-    #TODO: Decide how to handle defaults with the config file. 
     # If the user specifies a queue_config, should that override the defaults set by --defaults? 
     # For now, if --defaults is set, it will override any conflicting values in the queue_config, 
     # but if --defaults is not set, then the queue_config will determine all values including defaults. 
     # This allows for flexibility in using pre-set queue configs while still allowing for quick overrides with --defaults.
     
-    #TODO: make sure all updated fieldmerge flags are included here
-
     if args.backup == 0:
         args.backup = None
 
@@ -349,14 +344,6 @@ def run_summary(ctx, **kwrds):
     cli2config(args, config_par = config_par, set_gen=False, exclude=['walltime'])
     fill_none_with_false(config.pipe)
     fill_none_with_false(config.queue)
-
-    if config.pipe['general.module'] is None:
-        module = os.getenv('MODULE', default=None)
-        if module is None:
-            module = os.getenv('RUN2D', default=None)
-            if module is None:
-                module = 'bhm/master'
-        update_key(config.pipe, 'module', module)
 
     if args.show_config:
         show_config()

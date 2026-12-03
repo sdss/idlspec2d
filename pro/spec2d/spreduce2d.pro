@@ -338,7 +338,7 @@ pro spreduce2d, planfile, docams=docams, do_telluric=do_telluric, saveraw=savera
         j = where(allseq.fieldid EQ thisfield)
         fieldstr = thisfield ; HJIM: fieldid is a string
         stime1 = systime(1)
-        splog, 'Begin BHM field ' + fieldstr + ' at ' + systime()
+        splog, 'Begin field ' + fieldstr + ' at ' + systime()
         for ido=0, n_elements(docams)-1 do begin
            icam = (where(camnames EQ docams[ido], camct))[0]
            splog, prelog=camnames[icam]

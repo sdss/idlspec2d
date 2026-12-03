@@ -1,6 +1,8 @@
 import numpy as np
 from astropy.table import Table, vstack
 from astropy.io import fits
+from astropy.units import UnitsWarning
+import warnings
 
 def normalize_array_columns_for_vstack(tables):
     """
@@ -30,7 +32,12 @@ def build_table_from_fits(fits_files):
     tables = []
 
     for f in fits_files:
-        t = Table.read(f)  # adjust HDU if needed
+        with warnings.catch_warnings():
+            warnings.filterwarnings("ignore", 
+                                    message=r".*did not parse as fits unit.*",
+                                    category=UnitsWarning,
+                                    )
+            t = Table.read(f)  # adjust HDU if needed
         t.meta = {} # clearing metadata to avoid vstack issues
         tables.append(t)
     tables = normalize_array_columns_for_vstack(tables)

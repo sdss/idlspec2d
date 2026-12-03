@@ -94,6 +94,7 @@ def step_options(f):
     f = click.option("--skip1d/--no-skip1d", default=None, help="Skip spplan1d")(f)
     f = click.option("--traceplan/--no-traceplan", 'run_traceplan', default=None, 
                      help="Run the traceplan step as part of plan2d")(f)
+    f = click.option('--print', is_flag = True, default=False, help='Print spplan2d files rather then writing')(f)
     return f
 
 def filter_options(mjd=False, field=False, generation =False, devel=False, trace=False):
@@ -156,7 +157,7 @@ def epoch_options(f):
     return f
 
 def target_options(f):
-    f = click.option("--batch/--manual", "batch", default=None,
+    f = click.option("--batch/--manual", "batch_plan", default=None,
                       help="Batch run all active Coadd Schema (default) or manually run a single schema")(f)
 
     f = click.option('--name', 'custom_name', help = 'Name of Custom Coadd')(f)
@@ -196,7 +197,7 @@ def load_config(exclude_args=None, warn=True, **args):
 
     if exclude_args is None:
         exclude_args = []
-    exclude_args.extend(['config','config_file','show_config'])
+    exclude_args.extend(['config','config_file','show_config','print'])
     for arg, value in args.items():
         if value is not None and arg not in exclude_args:
             if not update_key(config.pipe, arg, value):
@@ -228,7 +229,10 @@ def daily(ctx, **kwrds):
     from boss_drp.prep.spplan.spplan import spplan2d, spplan1d
     from boss_drp.field.generations import generations
     args = AttrDict(ctx.params)
-    
+
+    if args.print:
+        args.skip1d = True
+        args.run_traceplan = False
     load_config(**args)
 
     obs = config.pipe['fmjdselect.obs'] or ['apo','lco']
@@ -247,7 +251,7 @@ def daily(ctx, **kwrds):
         plans2d = None
         
         if not config.pipe['plan.daily.skip2d']:
-            plans2d = spplan2d()
+            plans2d = spplan2d(print_only=args.print)
             if config.pipe['plan.daily.quick1d']:
                 if plans2d is None:
                     update_key(config.pipe, 'skip1d', True)
@@ -365,12 +369,15 @@ def target(ctx, **kwrds):
         (config.pipe['fmjdselect.mjd'] is None) and (config.pipe['fmjdselect.mjdrange'] is None) and
         (config.pipe['plan.custom.rerun1d'] is None) and (config.pipe['plan.custom.program'] is None)):
 
-        update_key(config.pipe,'batch', True)
-    fill_none_with_false(config.pipe)
+        update_key(config.pipe,'batch_plan', True)
+    if config.pipe['plan.custom.batch_plan']:
+        fill_none_with_false(config.pipe, notbool = {'plan.custom':['use_catid','use_firstcarton']})
+    else:
+        fill_none_with_false(config.pipe)
     if args.show_config:
         show_config(queue=False)
         return
-    if config.pipe['plan.custom.batch']: 
+    if config.pipe['plan.custom.batch_plan']: 
         batch()
     else:
         if config.pipe['fmjdselect.mjdrange'] is None:

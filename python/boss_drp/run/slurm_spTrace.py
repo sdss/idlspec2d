@@ -58,7 +58,7 @@ def run_spTrace(hartmann = False):
 def build(mjd, obs, hartmann=False):
     mjd = np.atleast_1d(mjd)
     skip_plan = not config.pipe['Stage.run_spTrace_plan']
-    clobber = config.pipe['Clobber.clobber_spTrace'] #TODO: ??
+    clobber = config.pipe['Clobber.clobber_spTrace']
     debug = config.pipe['reduce.debug']
     saveraw = config.pipe['reduce.saveraw']
     daily = config.pipe['fmjdselect.trace_all_mjds']
@@ -101,6 +101,13 @@ def build(mjd, obs, hartmann=False):
         update_key(config.spTrace_queue,'mem', 0)
 
     for mj in mjd:
+        cmdfile =  ptt.join(config.pipe['general.BOSS_SPECTRO_REDUX'],
+                            config.pipe['general.RUN2D'],
+                            'trace',f'{mj}',f"run_spTrace_{mj}_{obs.upper()}")
+        if ptt.exists(cmdfile):
+            if not clobber:
+                continue
+
         if not ptt.exists(ptt.join(config.pipe['general.BOSS_SPECTRO_REDUX'],
                                    config.pipe['general.RUN2D'],'trace',f'{mj}')):
             continue
@@ -124,9 +131,6 @@ def build(mjd, obs, hartmann=False):
         cmd.append(script)
         if not hartmann:
             cmd.append(f"boss_drp run boss_arcs_to_traces --mjd {mj} --obs {obs.lower()} --vers {config.pipe['general.RUN2D']} --threads {nthreads}")
-        cmdfile =  ptt.join(config.pipe['general.BOSS_SPECTRO_REDUX'],
-                            config.pipe['general.RUN2D'],
-                            'trace',f'{mj}',f"run_spTrace_{mj}_{obs.upper()}")
         with open(cmdfile,'w') as r:
             for c in cmd:
                 r.write(c+'\n')
@@ -136,7 +140,7 @@ def build(mjd, obs, hartmann=False):
             splog.info(config.spTrace_queue.to_str())
             queue1 = Queue(config.spTrace_queue, verbose=True)
             queue1.create(**config.spTrace_queue.to_dict(label))
-        queue1.append('source '+cmdfile,outfile = cmdfile+".o.log",
+        queue1.append('bash '+cmdfile,outfile = cmdfile+".o.log",
                                         errfile = cmdfile+".e.log")
         i = i+1
     if len(mjd) == 0 or queue1 is None:

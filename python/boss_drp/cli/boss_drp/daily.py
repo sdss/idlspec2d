@@ -8,7 +8,6 @@ import click
 
 
 @click.command(name = 'daily',context_settings={"help_option_names": ["-h", "--help"]}, short_help='Run Pipeline Planning to Post')
-@click.option("--module", type=str, default=None, help="Module for daily run")
 
 # Field-MJD Selection
 @click.option("--apo", "obs", flag_value="apo", multiple=True, help="Run apo")
@@ -23,7 +22,7 @@ import click
 @click.option("--epoch/--no-epoch", is_flag=True, default=None, help="Run Epoch Coadds")
 @click.option("--increment_nextmjd","--nextmjd", "increment_nextmjd", is_flag=True, default=None, 
               help='Increment NextMJD file even when specifying an MJD')
-@click.option("--daily_epoch" "--de", "daily_epoch", is_flag = True, default = None, 
+@click.option("--daily_epoch", "--de", "daily_epoch", is_flag = True, default = None, 
               help="Run Epoch Coadds after daily coadds")
 
 # Pipeline Steps
@@ -193,18 +192,6 @@ def daily(ctx, **kwrds):
     if args.summary:
         update_key(config.pipe, 'run_Summarymerge', True)
 
-    if args.module is None:
-        args.module = os.getenv('MODULE', default=None)
-        if args.module is None:
-            args.module = os.getenv('RUN2D', default=None)
-            if args.module is None:
-                args.module = 'bhm/master'
-            elif args.dev_run:
-                args.module = f'work/{args.module}'
-            else:
-                args.module = f'bhm/{args.module}'
-    update_key(config.pipe, 'module', args.module)
-                
     if not args.obs:
         update_key(config.pipe, 'obs',['apo','lco'] )
         

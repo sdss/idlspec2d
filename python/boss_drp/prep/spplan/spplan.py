@@ -22,7 +22,7 @@ import numpy as np
 
 SDSSCOREVersion = getenv('SDSSCORE_VER', default= '')
 
-def spplan2d(pipe=False):
+def spplan2d(pipe=False, print_only=False):
     
     logfile = config.pipe['plan.daily.dailyplan_logfile']
     if logfile is not None:
@@ -286,8 +286,11 @@ def spplan2d(pipe=False):
                             'manual':            manual                  +"   # Manually edited plan file (T: True, F: False)"
                                          })
                 fieldexps = pair_ccds(ftype, fieldexps, OBS=OBS)
-                write_plan(planfile, fieldexps, meta=meta, clobber=config.pipe['Clobber.clobber_plan'], 
-                           override_manual=config.pipe['plan.daily.override_manual'])
+                if print_only:
+                    print(fieldexps)
+                else:
+                    write_plan(planfile, fieldexps, meta=meta, clobber=config.pipe['Clobber.clobber_plan'], 
+                               override_manual=config.pipe['plan.daily.override_manual'])
                 del fieldexps
         del allexps
     splog.info('----------------------------')

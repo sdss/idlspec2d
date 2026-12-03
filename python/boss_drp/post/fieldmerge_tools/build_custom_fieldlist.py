@@ -1,4 +1,4 @@
-from boss_drp.field import field_to_string, Field, fieldgroup
+from boss_drp.field import Field
 from boss_drp.utils import  get_lastline
 
 from glob import glob

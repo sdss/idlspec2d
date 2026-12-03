@@ -94,6 +94,13 @@ def uubatchpbs( daily=False):
         for plancombine in planfile:
             yplan = yanny(plancombine)
             hdr = yplan.new_dict_from_pairs()
+
+            # if config.pipe['fmjdselect.epoch'] and not config.pipe['plan.epoch.rerun_1day']:
+            #     nmjd = hdr['N_MJD']
+            #     if nmjd == 1:
+            #         splog.info(f'Skipping Single MJD epoch: ({plancombine})')
+            #         #TODO; symlink these files over? merged summary?
+                
             thismjd = hdr['MJD']
             if 'OBS' in hdr.keys():
                 thisobs = hdr['OBS'].lower()

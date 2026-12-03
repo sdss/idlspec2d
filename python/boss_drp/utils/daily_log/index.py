@@ -15,7 +15,7 @@ from astropy.table import Table
 from pydl.pydlutils.yanny import yanny
 
 def get_nextmjd(run2d, obs, nextmjd_file = ptt.join(daily_dir,'etc','nextmjd.par')):
-    mod = 'bhm/'+run2d
+    mod = run2d
     try:
         nextmjds = yanny(nextmjd_file)
         if len(nextmjds) == 0:
