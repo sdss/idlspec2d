@@ -54,7 +54,7 @@ END
 
 ;------------------------------------------------------------------------------
 
-pro spspec_target_merge, customplan, topdir=topdir, mjd = mjd, end2end=end2end
+pro spspec_target_merge, customplan, topdir=topdir, mjd = mjd, end2end=end2end, allfibermaps=allfibermaps
 
     RESOLVE_ROUTINE,'sdss_maskbits',/EITHER,/SKIP_EXISTING, /quiet
     RESOLVE_ALL, /SKIP_EXISTING, /quiet, /CONTINUE_ON_ERROR
@@ -127,6 +127,7 @@ pro spspec_target_merge, customplan, topdir=topdir, mjd = mjd, end2end=end2end
             hdrs = []
             exps = []
             obs  = []
+            spfields = []
             nexpvec = [0,0,0,0]
             spspecfiles = []
             nexps = []
@@ -152,7 +153,7 @@ pro spspec_target_merge, customplan, topdir=topdir, mjd = mjd, end2end=end2end
                 endif
                 print, spspecfile, format = '(%"\t%s\t")'
                 spspecfiles = [ spspecfiles, spspecfile]
-                
+                spfields = [spfields, fields[i]]
                 fibermap = mrdfits(spspecfile, 2,/silent)
                 bighdr = headfits(spspecfile, EXTEN=0)
                 
@@ -223,8 +224,11 @@ pro spspec_target_merge, customplan, topdir=topdir, mjd = mjd, end2end=end2end
 
             ffm = 0
             fmaps = []
+            fmaps_f = []
             includes = []
             exclude = []
+            all_input_fibermaps = 0
+            n_input_fibermaps = 0
             foreach exp, spspecfiles, i do begin
                 temp_fibermap = mrdfits(spspecfiles[i], 2,/silent)
                 
@@ -232,11 +236,15 @@ pro spspec_target_merge, customplan, topdir=topdir, mjd = mjd, end2end=end2end
                 if mask eq 0 then begin
                     fmaps =    [fmaps, ptr_new(temp_fibermap)]
                     includes = [includes, spspecfiles[i]]
+                    temp_fibermap = struct_addtags(temp_fibermap, replicate(create_struct('FIELDID',spfields[i]),n_elements(temp_fibermap)))
+                    temp_fibermap = struct_addtags(temp_fibermap, replicate(create_struct('FILE',FILE_BASENAME(spspecfiles[i])),n_elements(temp_fibermap)))
+                    fmaps_f =  [fmaps_f, ptr_new(temp_fibermap)]
                 endif else begin
                     splog, 'dropping'
                 
                 endelse
             endforeach
+            all_input_fibermaps = normalize_fibermaps(fmaps)
             if n_elements(includes) gt 0 then begin
                 spspecfiles = includes
                 foreach e, exclude do $
@@ -387,6 +395,10 @@ pro spspec_target_merge, customplan, topdir=topdir, mjd = mjd, end2end=end2end
             bighdr = clearhdrcard(bighdr, 'RMSOFF50', value = fibermap[0].RMSOFF50)
             fibermap.RMSOFF80  = total(RMSOFF80*weights,/DOUBLE)/total(weights,/DOUBLE)
             bighdr = clearhdrcard(bighdr, 'RMSOFF80', value = fibermap[0].RMSOFF80)
+
+            bighdr = clearhdrcard(bighdr, 'PLUG_RA', value = fibermap[0].ra)
+            bighdr = clearhdrcard(bighdr, 'PLUG_DEC', value = fibermap[0].dec)
+
        
             fibermap.CATALOGID = max(targ.CATALOGID_LIST)
             fibermap.iCATALOGID = LONG64(max(targ.CATALOGID_LIST))
@@ -486,7 +498,13 @@ pro spspec_target_merge, customplan, topdir=topdir, mjd = mjd, end2end=end2end
             ; HDU #2 is plugmap
             mwrfits_named, fibermap, coaddname, hdr=hdrplug, name='PLUGMAP', desc=' Plugmap structure', /silent
             sxdelpar, hdrplug, 'COMMENT'
-            
+
+            ; HDU test = concatenated input FIBERMAPs
+            if keyword_set(allfibermaps) then begin
+                mwrfits_named, all_input_fibermaps, coaddname, $
+                        name='INPUT_FIBERMAP', $
+                        desc=' Concatenated input fibermap structures', /silent
+            endif
             for i = 0, (fibermap.NEXP)-1 do begin
                 mwrfits_named, *(exps[i]), coaddname, hdr=*(hdrs[i]), /SILENT
                 sxdelpar, hdr, 'COMMENT'

@@ -258,7 +258,8 @@ CPU, TPOOL_NTHREADS = 1
    ; Trim to specified fibers if FIBERID is set
 
    if (keyword_set(fiberid)) then begin
-      if (min(fiberid) LE 0 OR max(fiberid) GT nobj) then $
+;      if (min(fiberid) LE 0 OR max(fiberid) GT nobj) then $
+      if (where(plugmap.target_index eq fiberid, count))[0] eq -1 then $
        message, 'Invalid value for FIBERID: must be between 0 and '+string(nobj)
       objflux = objflux[*,fiberid-1]
       objivar = objivar[*,fiberid-1]
@@ -268,7 +269,7 @@ CPU, TPOOL_NTHREADS = 1
       if (keyword_set(skyflux)) then skyflux = skyflux[*,fiberid-1]
       nobj = n_elements(fiberid)
    endif else begin
-      fiberid = lindgen(nobj) + 1
+      fiberid = plugmap.target_index ;lindgen(nobj) + 1
    endelse
    splog, 'Number of targets = ', nobj
 
