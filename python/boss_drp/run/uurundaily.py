@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 from boss_drp.run.uubatchpbs import uubatchpbs
-from python.boss_drp.prep.spplan.spplan import spplan1d, spplan2d
+from boss_drp.prep.spplan.spplan import spplan1d, spplan2d
 from boss_drp.prep.spplan.spplan_epoch import spplancombin
 from boss_drp.utils.daily_log import daily_log_email, daily_log_to_file
 from boss_drp.run import slurm_readfibermap, slurm_spTrace, slurm_Summary
@@ -10,6 +10,7 @@ from boss_drp.field.generations import generations
 from boss_drp import daily_dir
 from boss_drp.utils.splog import splog, Splog
 from boss_drp.Config import config, update_key
+from boss_drp.prep.trace.verify_redblue import verify_redblue
 import argparse
 
 from os import makedirs
@@ -216,6 +217,10 @@ def build_traceflats(mjd, obs, pause=300,
                     if not ptt.exists(ptt.join(config.pipe['general.BOSS_SPECTRO_REDUX'],
                                                config.pipe['general.RUN2D'],'trace',str(mj),ff)):
                         status = 'Fail'
+                results = verify_redblue(config.pipe['general.BOSS_SPECTRO_REDUX'],
+                                         config.pipe['general.RUN2D'], ob, mjd = mj, plot= True)
+                if np.max(np.abs(results['red_blue'])) > 2.5:
+                    status = 'Bad Trace'
     return status, attachments
 
 def build_run(logdir, mj, today, plates=False, traceflat=False):  
@@ -333,8 +338,13 @@ def build_run(logdir, mj, today, plates=False, traceflat=False):
         splog.pause_file()
         status, spTatt = build_traceflats(mj, obs, **args)
         splog.unpause_file()
-        if status == 'Fail':
-            splog.error('Failure in building spTraceFlats and spTraceArcs')
+        if status in ('Fail', 'Bad Trace'):
+            if status == 'Fail':
+                subj = 'spTrace Failure {run2d} MJD={mjd} OBS={obs}'
+                splog.error('Failure in building spTraceFlats and spTraceArcs')
+            elif status == 'Bad Trace':
+                subj = 'Offset spTrace Failure {run2d} MJD={mjd} OBS={obs}'
+                splog.error('Offset blue and red traces...')
             for ob in obs:
                 for tmjd in np.atleast_1d(mj):
                     daily_log_to_file(ob, tmjd, topdir=config.pipe['general.BOSS_SPECTRO_REDUX'],
@@ -351,7 +361,7 @@ def build_run(logdir, mj, today, plates=False, traceflat=False):
                 if len(attachments) == 0:
                     attachments = None
                 splog.close()
-                send_email('spTrace Failure '+config.pipe['general.RUN2D'] +' MJD='+mjsub +' OBS='+','.join(obs),
+                send_email(subj.format(run2d = config.pipe['general.RUN2D'], mjd=mjsub, obs = ','.join(obs)),
                             ptt.join(daily_dir, 'etc','emails'), attachments)
                 splog.close_file()
             exit()

@@ -3,7 +3,7 @@ from boss_drp import MOUNTAIN
 #from boss_drp.prep.readfibermaps.readfibermaps import readfibermaps as pipe_readfibermaps
 #from boss_drp.spec1d.run_PyXCSAO import run_PyXCSAO
 #from boss_drp.sos.arc2tracelogger import Logger
-#from boss_drp.prep.boss_arcs_to_traces import boss_arcs_to_traces
+#from boss_drp.prep.trace.boss_arcs_to_traces import boss_arcs_to_traces
 #from boss_drp.utils.hash import create_hash
 #from boss_drp.post.fieldlist import fieldlist
 #from boss_drp.post.fieldmerge import fieldmerge
@@ -111,7 +111,7 @@ def run_readfibermap(ctx, spplan2d, topdir, clobber, no_db,fast,datamodel,sos,re
 @click.option("--no-hash",'no_hash', is_flag=True, help="Skip updating the file hash")
 def run_boss_arcs_to_trace(mjd, outdir, obs, vers, threads, cams, fitsname, sosdir, clobber, no_hash):
     """Routine to transfer trace locations from an initial arc/flat pair to subsequent arc frames for use with the science frames"""
-    from boss_drp.prep.boss_arcs_to_traces import boss_arcs_to_traces
+    from boss_drp.prep.trace.boss_arcs_to_traces import boss_arcs_to_traces
     from boss_drp.sos.arc2tracelogger import Logger
     from boss_drp.utils.hash import create_hash
     if vers.lower() == "sos":
