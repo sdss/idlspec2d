@@ -2,16 +2,22 @@ import re
 
 from boss_drp.summary import Summary_names, summary_names, fieldlist_name
 from boss_drp.post.fieldmerge import build_custom_fieldlist
+from boss_drp.post.specprimary import specprimary
 from boss_drp.field import fieldgroup
 from boss_drp.utils.splog import splog
-from boss_drp.utils import jdate
+from boss_drp.utils import jdate, get_dm
+from boss_drp.utils.targetflags_meta import hdr2ver
+
+# Replace the default tqdm with a term/fileIO smart version
+import boss_drp.utils.parquet.stream
+from boss_drp.utils.tqdm import progress 
+boss_drp.utils.parquet.stream.tqdm = progress
+
+from boss_drp.utils.parquet.stack import stack_all_parquet
 from boss_drp.utils.parquet.to_fits import parquet_to_fits
 from boss_drp.utils.parquet.write import write_parquet
 from boss_drp.utils.parquet.table import build_table_from_fits
-# from boss_drp.utils.parquet.VOparquet import convert_parquet_to_voparquet
-from boss_drp.utils.parquet.utils import fill_null_safe
 from boss_drp.utils.parquet.schema import Schema
-from boss_drp.utils.parquet.stream import stream_writer
 from boss_drp.post.fieldmerge_tools.spAll2lite import spAll_toLite
 from boss_drp.post import get_Targeting_file, TargetFlagsUpdater
 from boss_drp.post import plot_sky_targets, plot_sky_locations
@@ -20,7 +26,7 @@ from boss_drp.utils.parse import parse
 import json
 import hashlib
 import time
-from datetime import date, timedelta
+from datetime import date, timedelta, datetime
 from pathlib import Path
 import numpy as np
 import os
@@ -33,13 +39,11 @@ import re
 
 import pyarrow.parquet as pq
 import pyarrow.dataset as ds
-import pyarrow.compute as pc
 
 
 # import pandas as pd
 from astropy.io import fits
 from astropy.time import Time
-
 
 
 def clean_wrap(text, prefix='', pad=0, width = 100):
@@ -69,143 +73,6 @@ spLine_schema = Schema()
 spLite_schema = Schema()
 spAll_freeze_schema = Schema()
 
-
-class SpecPrimary:
-    def __init__(self):
-        self.counts = {}
-        self.best = {}
-        self.row_counter = 0
-
-        # Latest-MJD mode
-        self.keep_latest = False
-        self.max_mjd = {}
-        self.max_count = {}
-
-    def compute(self, dataset, schema):
-        # ============================================================
-        # compute NSPECOBS + best row index
-        # ============================================================
-        self.counts = {}
-        self.best = {}
-
-        splog.info("Computing NSPECOBS and primary rows...")
-        row_counter = 0
-
-        for batch in dataset.to_batches():
-
-            sdssid = fill_null_safe(batch["SDSS_ID"], "SDSS_ID", schema.column_meta)
-            mjd = fill_null_safe(batch["MJD"], "MJD", schema.column_meta)
-
-            sn = batch["SN_MEDIAN"]
-            sn_arr = np.stack(sn.to_numpy(zero_copy_only=False), axis=0)
-            lengths = pc.list_value_length(sn).to_numpy()
-            if not np.all(lengths == lengths[0]):
-                raise ValueError("Inconsistent list lengths in SN_MEDIAN")
-
-            jfilt = 2 if lengths[0] != 1 else 0
-            sn_r = sn_arr[:, jfilt]
-
-            score = sn_r  
-
-            for i in range(len(sdssid)):                
-                sid = sdssid[i]
-                try:
-                    sid = sid.as_py()
-                except:
-                    pass
-
-                if sid <= 0:
-                    row_counter += 1
-                    continue
-
-                self.counts[sid] = self.counts.get(sid, 0) + 1
-                s = score[i]
-                m = mjd[i]
-
-                current = self.best.get(sid)
-                if current is None or (s > current[0]) or (s == current[0] and m > current[1]):
-                    self.best[sid] = (s, m, row_counter)
-
-                row_counter += 1
-
-        splog.info(f"Tracked {len(self.counts):,} unique SDSS_ID")
-
-    def set_latest_info(self, max_mjd, max_count):
-        """
-        Enable latest-MJD mode.
-        """
-        self.keep_latest = True
-        self.max_mjd = max_mjd
-        self.max_count = max_count
-
-    def set(self, arr, nrows):
-        """
-        Populate SPECPRIMARY and NSPECOBS.
-
-        Behavior depends on self.keep_latest.
-        """
-
-        sdssid = arr["SDSS_ID"]
-
-        try:
-            sdssid = sdssid.to_numpy(zero_copy_only=False)
-        except:
-            pass
-
-        nspecobs = np.zeros(nrows, dtype=np.int16)
-        specprimary = np.zeros(nrows, dtype=np.int16)
-
-        valid_mask = sdssid > 0
-
-        if self.keep_latest:
-
-            # Every retained row is at the maximum MJD,
-            # so every valid row is primary.
-            specprimary[valid_mask] = 1
-
-            valid_ids = sdssid[valid_mask]
-
-            nspecobs[valid_mask] = [
-                self.max_count[sid]
-                for sid in valid_ids
-            ]
-
-        else:
-
-            batch_rows = np.arange(
-                self.row_counter,
-                self.row_counter + nrows
-            )
-
-            if np.any(valid_mask):
-
-                valid_ids = sdssid[valid_mask]
-
-                nspecobs[valid_mask] = [
-                    self.counts[sid]
-                    for sid in valid_ids
-                ]
-
-                best_rows = np.array([
-                    self.best[sid][2]
-                    for sid in valid_ids
-                ])
-
-                specprimary[valid_mask] = (
-                    batch_rows[valid_mask] == best_rows
-                ).astype(np.int16)
-
-            self.row_counter += nrows
-
-        specprimary[~valid_mask] = -999
-        nspecobs[~valid_mask] = -999
-
-        arr["SPECPRIMARY"] = specprimary
-        arr["NSPECOBS"] = nspecobs
-
-        return arr
-
-specprimary = SpecPrimary()
 
 def get_max_mjd_by_sdss_id(dataset, batch_size=200_000):
     max_mjd = {}
@@ -241,127 +108,97 @@ def get_max_mjd_by_sdss_id(dataset, batch_size=200_000):
     total_output_rows = sum(max_count.values())
     return max_mjd, max_count, total_output_rows
 
+# --------------------------
+# Clean Functions
+# --------------------------
+def clean_lite_schema(dataset, schema):
+    columns = {name: ds.field(name) for name in dataset.schema.names}
+    for col in schema.mapping['spAllColumn'].tolist():
+        columns.pop(col)
+    for col in schema.mapping['spLiteColumn'].tolist():
+        columns[f'{col}'] = columns.pop(f'{col}_LITE')
+    for col in list(columns.keys()):
+        if col not in schema.column_meta.keys():
+            columns.pop(col)
+    return columns
 
+# --------------------------
+# Modifier Functions
+# --------------------------
+def filter_latest(dataset, parquet_files=None, hdr={}, batch_size=200_000, **kwrds):
+    splog.info("Finding latest MJD for each SDSS_ID...")
+    max_mjd, max_count, latest_rows = get_max_mjd_by_sdss_id( dataset, batch_size=batch_size)
+    splog.info(f"Found {len(max_mjd):,} unique SDSS_IDs")
 
-# ---------------------------
-# Main function
-# ---------------------------
-def stack_all_parquet(
-        partition_dir, partition_file_name_model, _args,
-        output_parquet, schema, hdr, 
-        batch_size=200_000,
-        compute_specprimary=True,
-        lite = False, freeze_output = False,
-        frozen_partition_dir = None, freeze_args={},
-        freeze_schema = None,
-        bkup = False,
-        filter_latest = False,
-):
-
-    temp_parquet = Path(summary_names.MJD_dir).parent / Path(output_parquet).name
-    if temp_parquet.resolve() == Path(output_parquet).resolve():
-        temp_parquet = temp_parquet.with_suffix(".temp.parquet")
-    parquet_files = list(partition_dir.rglob(str(str(partition_file_name_model).format(**_args))))
-
-    if frozen_partition_dir is not None:
-        if len(freeze_args) == 0:
-            freeze_args = _args  
-        frozen_files = list(frozen_partition_dir.rglob(str(str(partition_file_name_model.name).format(**freeze_args))))
-        parquet_files.extend(frozen_files)
-
-
-    splog.info(f"Parquet files found for stacking: {len(parquet_files)}")
-    dataset = ds.dataset(parquet_files, format="parquet", partitioning="hive")
-
-    max_mjd = None
-    if filter_latest:
-        splog.info("Finding latest MJD for each SDSS_ID...")
-        max_mjd, max_count, latest_rows = get_max_mjd_by_sdss_id( dataset, batch_size=batch_size)
-        splog.info(f"Found {len(max_mjd):,} unique SDSS_IDs")
-
-        specprimary.set_latest_info(max_mjd, max_count)
-        total_rows = latest_rows
-    else:
-        total_rows = dataset.count_rows()
-    
+    specprimary.set_latest_info(max_mjd, max_count)
+    total_rows = latest_rows
     for key in hdr.keys():
-        if key == 'SDSSC2BV':
-            try:
-                hdr[key] = dataset.meta['SDSSC2BV']
-            except:
-                continue
+        if key == 'Nobj':
+            hdr[key] = total_rows
+        if key == 'Nlines':
+            hdr[key] = len(dataset.names)
+
+    _hdr = hdr2ver(hdr)
+    for key in _hdr.keys():
+        bv =  hdr.get(key, None)
+        if bv is not None:
+            bv = bv.strip()
+            if bv == '':
+                splog.info(f'Determining {key} from frozen/daily files')
+                bv = set()
+                for fp in parquet_files:
+                    pf = pq.ParquetFile(fp)
+                    bv1 = pf.schema_arrow.metadata.get(key.encode(),None)
+                    if bv1 is not None:
+                        bv.add(int(bv1))
+                hdr[key] = str(max(bv))
+
+    return hdr, max_mjd
+
+def compute_specPrim(dataset, parquet_files=None, schema=None, hdr={}, **kwrds):
+    specprimary.compute(dataset, schema)
+    hdr, _ = hdr_mod(dataset, parquet_files=parquet_files, hdr=hdr)
+    return hdr, None
+
+def filter_specPrim(dataset, parquet_files=None, hdr={}, schema=None, batch_size=200_000, *args, **kwrds):
+    hdr, max_mjd = filter_latest(dataset, parquet_files=parquet_files, hdr=hdr, schema=schema, batch_size=batch_size)
+    specprimary.compute(dataset, schema)
+    return hdr, max_mjd
+
+def hdr_mod(dataset, parquet_files=None, hdr={}, schema=None, *args, **kwrds):
+    total_rows = dataset.count_rows()
+    for key in hdr.keys():
         if key == 'Nobj':
             hdr[key] = total_rows
         if key == 'Nlines':
             hdr[key] = len(dataset.names)
 
 
-    splog.info(f"Total rows: {dataset.count_rows():,}")
+    _hdr = hdr2ver(hdr)
+    for key in _hdr.keys():
+        bv =  hdr.get(key, None)
+        if bv is not None:
+            bv = bv.strip()
+            if bv == '':
+                splog.info(f'Determining {key} from frozen/daily files')
+                bv = set()
+                for fp in parquet_files:
+                    pf = pq.ParquetFile(fp)
+                    bv1 = pf.schema_arrow.metadata.get(key.encode(),None)
+                    if bv1 is not None:
+                        bv.add(int(bv1))
+                hdr[key] = str(max(bv))
 
-    # ============================================================
-    # compute NSPECOBS + best row index
-    # ============================================================
-    counts = {}
-    best = {}
-
-    if compute_specprimary and (not filter_latest):
-        specprimary.compute(dataset, schema)
-
-    # ============================================================
-    # Write ONE enriched parquet with large row groups
-    # ============================================================
-    
+    return hdr, None
 
 
-
-    if lite:
-        columns = {name: ds.field(name) for name in dataset.schema.names}
-        for col in spLite_schema.mapping['spAllColumn'].tolist():
-            columns.pop(col)
-        for col in spLite_schema.mapping['spLiteColumn'].tolist():
-            columns[f'{col}'] = columns.pop(f'{col}_LITE')
-        for col in list(columns.keys()):
-            if col not in spLite_schema.column_meta.keys():
-                columns.pop(col)
-    else:
-        columns = {name: ds.field(name) for name in dataset.schema.names}
-
-        for col in list(columns.keys()):
-            if col not in schema.column_meta.keys():
-                columns.pop(col)
-    
-
-    splog.info(f"Writing parquet to ... {output_parquet}")
-
-    
-
-                      
-
-    # if freeze_output:
-    #     freeze_output = frozen_partition_dir / str(partition_file_name_model.name).format(**freeze_args)
-
-    if bkup:
-        if Path(output_parquet).exists():
-            summary_names.bk.mkdir()
-            # if not Path(summary_names.bk.spAllfile_parquet).exists():
-            shutil.copy2(summary_names.spAllfile_parquet, summary_names.bk.spAllfile_parquet)
-            shutil.copy2(summary_names.spAlllitefile_parquet, summary_names.bk.spAlllitefile_parquet)
+def bkup_summaries(output_parquet):
+    if Path(output_parquet).exists():
+        summary_names.bk.mkdir()
+        shutil.copy2(summary_names.spAllfile_parquet, summary_names.bk.spAllfile_parquet)
+        shutil.copy2(summary_names.spAlllitefile_parquet, summary_names.bk.spAlllitefile_parquet)
+        if Path(summary_names.splinefile_parquet).exists():
             shutil.copy2(summary_names.splinefile_parquet, summary_names.bk.splinefile_parquet)
-
-    stream_writer(dataset, columns, temp_parquet, output_parquet,
-                  schema, specprimary.set, batch_size=batch_size, hdr=hdr,
-                  print_func = splog.info, max_mjd=max_mjd)
-
-    if freeze_output:
-        if freeze_schema is None:
-            freeze_schema = schema
-        #IF not spLine
-        #TODO this is not working properly because the frozen file is missing the _LITE columns...
-        freeze_output = frozen_partition_dir / str(partition_file_name_model.name).format(**freeze_args)
-        columns_freeze = {col: ds.field(col) for col in dataset.schema.names}
-        stream_writer(dataset, columns_freeze, temp_parquet, freeze_output,
-                      freeze_schema, None, batch_size=batch_size, hdr=hdr, 
-                      print_func = splog.info, freeze_output=freeze_output, max_mjd=max_mjd)
 
 # ----------------------------
 # Rebuild check
@@ -380,32 +217,63 @@ def parquet_needs_rebuild(parquet_path, current_hashes, current_sdssc2bv, prefix
             except ValueError:
                 display = p  # fallback
         splog.error(f"{prefix}Missing {display}")
-        return True
+        return True, None
 
     pf = pq.ParquetFile(parquet_path)
     metadata = pf.schema_arrow.metadata
 
-    if metadata is None or b"fits_hashes" not in metadata or b"SDSSC2BV" not in metadata:
-        splog.error(f'{prefix}invalid meta for {parquet_path}')
-        return True
+    targv = hdr2ver(metadata)
 
     stored_hashes = json.loads(
         metadata[b"fits_hashes"].decode()
     )
 
-    stored_sdssc2bv = int(metadata[b"SDSSC2BV"].decode())
-    if current_sdssc2bv is None:
-        current_sdssc2bv = stored_sdssc2bv
+    if metadata is None or b"fits_hashes" not in metadata:
+        splog.error(f'metadata: {metadata}')
+        splog.error(f'{prefix}invalid meta for {parquet_path}')
+        return True, None
 
+
+    if 'spAllLine' not in parquet_path.name and current_sdssc2bv is not None:
+        for key in current_sdssc2bv:
+            if key.encode() not in metadata:
+                splog.error(f'metadata: {metadata}')
+                splog.error(f'{prefix}invalid meta for {parquet_path}')
+                return True, None
+    if 'spAllLine' not in parquet_path.name:
+        stored_sdssc2bv = {}
+        if current_sdssc2bv is None:
+            current_sdssc2bv = {}
+        for key, val in targv.items():
+            stored_ = int(val.decode())
+            stored_sdssc2bv[key] = stored_
+            targv[key] = val
+            if key not in current_sdssc2bv:
+                current_sdssc2bv[key] = stored_
+        parquet_path.touch()
+        return ((stored_hashes != current_hashes) or (stored_sdssc2bv != current_sdssc2bv)), stored_sdssc2bv
+    
     parquet_path.touch()
-    return (stored_hashes != current_hashes) or (stored_sdssc2bv != current_sdssc2bv)
+    return (stored_hashes != current_hashes), None 
 
-def get_frozen_mjd(path, parquet_name=None):
+
+    # if 'spAllLine' not in parquet_path.name:
+    #     stored_sdssc2bv = int(metadata[b"SDSSC2BV"].decode())
+    #     if current_sdssc2bv is None:
+    #         current_sdssc2bv = stored_sdssc2bv
+
+    #     parquet_path.touch()
+    #     return ((stored_hashes != current_hashes) or (stored_sdssc2bv != current_sdssc2bv)), stored_sdssc2bv
+    # else:
+    #     parquet_path.touch()
+    #     return (stored_hashes != current_hashes), None 
+
+def get_frozen_mjd(path, parquet_name=None, obs=''):
     if not path.exists():
         return []
     with open(path, 'r') as f:
         mapping = json.load(f)   
-        return mapping[parquet_name]['MJDs']
+        return mapping[parquet_name][f'{obs}MJDs']
     return[]
 
 def extract_mjd(p, run2d):
@@ -429,13 +297,15 @@ def compose(*funcs):
         return x
     return inner
 
+
+
+
 def build_target_summary(indir,run2d,epoch=False, allsky=False, custom=None, force_rebuild=False, keep_active=False,
                         datamodel=None, line_datamodel=None, logfile = None, outroot = None, dev=False,
-                        to_fits=False, mjdstart = None, mjdend = None, clobber=False, MJD_dir=None,
+                        to_fits=False, mjdstart = None, mjdend = None, clobber=False, MJD_dir=None, spline=True,
                         update_target_flags = False,  freeze_output= False, bkup = False,
                         *args, **kwrds):
     start = time.time()
-
 
     if logfile is None:
         if outroot is not None:
@@ -464,7 +334,10 @@ def build_target_summary(indir,run2d,epoch=False, allsky=False, custom=None, for
     splog.open(logfile=logfile, backup=False)
     splog.log(f'Log file {logfile} opened '+ time.ctime())
 
-
+    gen = 'sdss6' if 'SDSS6' in indir.upper() else 'sdss5'
+        
+    summary_names.datamodel = get_dm('spall_dm.par',path=datamodel, generation=gen)
+    summary_names.line_datamodel = get_dm('spzline_dm.par',path=line_datamodel, generation=gen)
     if datamodel is not None:
         summary_names.datamodel = datamodel
     if line_datamodel is not None:
@@ -479,9 +352,10 @@ def build_target_summary(indir,run2d,epoch=False, allsky=False, custom=None, for
     spLite_schema.datamodel_header_metadata('HDR0')
     spLite_schema.get_mapping()
 
-    spLine_schema.yanny_file = summary_names.line_datamodel
-    spLine_schema.datamodel_arrow_schema('EXT1')
-    spLine_schema.datamodel_header_metadata('HDR0')
+    if spline:
+        spLine_schema.yanny_file = summary_names.line_datamodel
+        spLine_schema.datamodel_arrow_schema('EXT1')
+        spLine_schema.datamodel_header_metadata('HDR0')
 
     spAll_freeze_schema.yanny_file = summary_names.datamodel
     spAll_freeze_schema.datamodel_arrow_schema('EXT1')
@@ -543,12 +417,15 @@ def build_target_summary(indir,run2d,epoch=False, allsky=False, custom=None, for
     if not mjdstart:
         patterns = [summary_names.daily_spAll_parquet.format(run2d=run2d, mjd='*',obs='*'),
                     summary_names.daily_spline_parquet.format(run2d=run2d, mjd='*',obs='*')]
-            
+        if not spline:
+            patterns = [patterns[0]]
     else:
         patterns = []
         for mjd in range(mjdstart, int(float(Time( str(date.today())).jd)-2400000.5)+1):
-            patterns.extend([summary_names.daily_spAll_parquet.format(run2d=run2d, mjd=f'{mjd}',obs='*'),
-                                summary_names.daily_spline_parquet.format(run2d=run2d, mjd=f'{mjd}',obs='*')])
+            tpatterns = [summary_names.daily_spAll_parquet.format(run2d=run2d, mjd=f'{mjd}',obs='*')]
+            if spline:
+                tpatterns.append(summary_names.daily_spline_parquet.format(run2d=run2d, mjd=f'{mjd}',obs='*'))
+            patterns.extend(tpatterns)
 
     if clobber:
         splog.info('Removing old daily spAll parquet files')
@@ -566,19 +443,19 @@ def build_target_summary(indir,run2d,epoch=False, allsky=False, custom=None, for
         for sdir, t in [('spAll',summary_names.daily_spAll_parquet), ('spLine',summary_names.daily_spline_parquet)]:
             f_parc, mjd_f = get_latest_frozen_mjd(t, f_args,
                                             frozen_partition_dir/ '{obs}'.format(**f_args) / sdir, run2d)
-            f_mjds[obs_f].extend(get_frozen_mjd(f_parc.parent / f_parc.with_suffix('.json'), f_parc.name))
+            f_mjds[obs_f].extend(get_frozen_mjd(f_parc.parent / f_parc.with_suffix('.json'), f_parc.name, obs=f'{obs_f}_'))
             
         if frozen_partition_dir.exists():
             if not partition_dir.samefile(frozen_partition_dir):
                 for sdir, t in [('spAll',summary_names.daily_spAll_parquet), ('spLine',summary_names.daily_spline_parquet)]:
                     f_parc_alt, mjd_f_alt = get_latest_frozen_mjd(t, f_args, 
                                                         partition_dir / '{obs}'.format(**f_args) / sdir, run2d)
-                    f_mjds[obs_f].extend(get_frozen_mjd(f_parc_alt.parent / f_parc_alt.with_suffix('.json'), f_parc_alt.name))
+                    f_mjds[obs_f].extend(get_frozen_mjd(f_parc_alt.parent / f_parc_alt.with_suffix('.json'), f_parc_alt.name,obs=f'{obs_f}_'))
 
         if len(f_mjds[obs_f]) > 0:
             f_mjds_arr = np.asarray(f_mjds[obs_f]).astype(int)
             f_mjds[obs_f] = set(f_mjds_arr)
-            splog.info(f'Found {len(f_mjds_arr)} frozen MJDs for {obs_f}: {sorted(f_mjds[obs_f])}')
+            splog.info(f'Found {len(set(f_mjds_arr))} frozen MJDs for {obs_f}: {sorted(f_mjds[obs_f])}')
             for p in patterns:
                 for f in partition_dir.rglob(p):
                     mjd = None
@@ -610,10 +487,12 @@ def build_target_summary(indir,run2d,epoch=False, allsky=False, custom=None, for
         #  This will be merged in as part of the spAll_toLite conversion
         sptarget= get_Targeting_file(run2d, boss_spectro_redux=indir)
         splog.info(f'Loading spTargeting file ({sptarget}) for updated flags')
-        updater = TargetFlagsUpdater(search_parquet = sptarget)
-        current_sdssc2bv = updater.sdssc2bv
+        matches = [name for name in spAll_schema.column_meta.keys() if re.fullmatch(r'.*_TARGET_FLAGS', name)]
+        updater = TargetFlagsUpdater(search_parquet = sptarget,flag_cols=matches)
+        current_sdssc2bv = updater.version_metadata
 
 
+    sdssc2bv_max = {}
     for mjd, obs in sorted(set(zip(fmjd['MJD'], fmjd['OBSERVATORY']))):
         # 
         fmjd_summ = Summary_names()
@@ -639,9 +518,10 @@ def build_target_summary(indir,run2d,epoch=False, allsky=False, custom=None, for
             if os.path.exists(fmjd_summ.spAllfile):
                 spAll_fits_files.append(fmjd_summ.spAllfile)
                 found = True
-            if os.path.exists(fmjd_summ.splinefile):
-                spline_fits_files.append(fmjd_summ.splinefile)
-                found = True
+            if spline:
+                if os.path.exists(fmjd_summ.splinefile):
+                    spline_fits_files.append(fmjd_summ.splinefile)
+                    found = True
 
             if not found:
                 missing.append(field)
@@ -662,13 +542,17 @@ def build_target_summary(indir,run2d,epoch=False, allsky=False, custom=None, for
         _args = dict(run2d=run2d, mjd=f'{mjd}',obs=f'{obs}')
         spAll_parquet_path = partition_dir /f'{obs}'/'spAll'/ summary_names.daily_spAll_parquet.format(**_args)
         spAll_parquet_path.parent.mkdir(parents=True, exist_ok=True)
-        spline_parquet_path = partition_dir /f'{obs}'/'spLine'/ summary_names.daily_spline_parquet.format(**_args)
-        spline_parquet_path.parent.mkdir(parents=True, exist_ok=True)
+        if spline:
+            spline_parquet_path = partition_dir /f'{obs}'/'spLine'/ summary_names.daily_spline_parquet.format(**_args)
+            spline_parquet_path.parent.mkdir(parents=True, exist_ok=True)
 
         spAll_fits_hashes = compute_hashes(spAll_fits_files)
         spline_fits_hashes = compute_hashes(spline_fits_files)
-        if (parquet_needs_rebuild(spAll_parquet_path, spAll_fits_hashes, current_sdssc2bv, prefix=f'[{mjd}:{obs}] ') or
-            parquet_needs_rebuild(spline_parquet_path, spline_fits_hashes, current_sdssc2bv, prefix=f'[{mjd}:{obs}] ')):
+        _to_rebuild, _sdssc2bv = parquet_needs_rebuild(spAll_parquet_path, spAll_fits_hashes, current_sdssc2bv, prefix=f'[{mjd}:{obs}] ')
+        if spline:
+            _to_rebuid_line, _ = parquet_needs_rebuild(spline_parquet_path, spline_fits_hashes, current_sdssc2bv, prefix=f'[{mjd}:{obs}] ')
+            _to_rebuild = _to_rebuild or _to_rebuid_line
+        if (_to_rebuild):
             if spAll_parquet_path.is_file():
                 splog.info(f"[{mjd}:{obs}] Rebuilding parquet...")
             else:
@@ -682,9 +566,20 @@ def build_target_summary(indir,run2d,epoch=False, allsky=False, custom=None, for
                                     prefix = f"[{mjd}:{obs}] Missing Fields: "))
 
             table, hdr = build_table_from_fits(spAll_fits_files)
-            meta_spall = {'SDSSC2BV':hdr['SDSSC2BV'], 'Date':time.ctime(),'RUN2D':run2d, 
+            try:
+                now = datetime.now(datetime.UTC)
+            except:
+                now = datetime.utcnow()
+            update = now.strftime("%Y-%m-%dT%H:%M:%S")
+            this_sdssc2bv = hdr2ver(hdr)
+            if update_target_flags:
+                this_sdssc2bv = update.version_metadata
+            for card, key in this_sdssc2bv.items():
+                if card not in sdssc2bv_max:
+                    sdssc2bv_max[card] = set()
+                sdssc2bv_max[card].add(int(key))
+            meta_spall = this_sdssc2bv | {'Date':update,'RUN2D':run2d, 
                           "fits_hashes": json.dumps(spAll_fits_hashes)}
-            
 
             modifier = partial(spAll_toLite, spLite_schema=spLite_schema)
 
@@ -698,17 +593,23 @@ def build_target_summary(indir,run2d,epoch=False, allsky=False, custom=None, for
             write_parquet(table, spAll_parquet_path, modifier,  
                           spAll_schema, metadata=meta_spall, vo=False)
 
-            table, hdr = build_table_from_fits(spline_fits_files)
-            meta_spLine = {'Date':time.ctime(),'RUN2D':run2d, 
-                           'NLines':hdr['DIMS0'], 'Nobj':hdr['DIMS1'],
-                           "fits_hashes": json.dumps(spline_fits_hashes)}
+            if spline:
+                table, hdr = build_table_from_fits(spline_fits_files)
+                meta_spLine = {'Date':update,'RUN2D':run2d, 
+                            'NLines':hdr['DIMS0'], 'Nobj':hdr['DIMS1'],
+                            "fits_hashes": json.dumps(spline_fits_hashes)}
 
-            write_parquet(table, spline_parquet_path, None,
-                          spLine_schema, metadata=meta_spLine, vo=False)
+                write_parquet(table, spline_parquet_path, None,
+                            spLine_schema, metadata=meta_spLine, vo=False)
 
             splog.info(f"[{mjd}:{obs}] Done.")
             rebuilt = True
         else:
+            for card, key in _sdssc2bv.items():
+                if card not in sdssc2bv_max:
+                    sdssc2bv_max[card] = set()
+                sdssc2bv_max[card].add(int(key))
+
             splog.info(f"[{mjd}:{obs}] Up to date. No rebuild needed.")
 
 
@@ -721,9 +622,10 @@ def build_target_summary(indir,run2d,epoch=False, allsky=False, custom=None, for
                 frozen_spAll = partition_dir/'{obs}'.format(**f_args)/'spAll'/summary_names.daily_spAll_parquet.format(**f_args)
                 if frozen_spAll.exists():
                     frozen_spAll.touch()
-                frozen_spLine = partition_dir/'{obs}'.format(**f_args)/'spLine'/summary_names.daily_spline_parquet.format(**f_args)
-                if frozen_spLine.exists():
-                    frozen_spLine.touch()
+                if spline:
+                    frozen_spLine = partition_dir/'{obs}'.format(**f_args)/'spLine'/summary_names.daily_spline_parquet.format(**f_args)
+                    if frozen_spLine.exists():
+                        frozen_spLine.touch()
         except FileNotFoundError:
             pass
     splog.info(f'Found {nfound} Fields ({nmissing} missing and {nfrozen} frozen) and added to intermediate daily parquet files')
@@ -735,71 +637,103 @@ def build_target_summary(indir,run2d,epoch=False, allsky=False, custom=None, for
                 if p.is_file():
                     p.touch()
 
+    try:
+        now = datetime.now(datetime.UTC)
+    except:
+        now = datetime.utcnow()
+    update = now.strftime("%Y-%m-%dT%H:%M:%S")
     if meta_spall is None:
-        meta_spall = {'Date':time.ctime(), 'RUN2D':run2d, 'SDSSC2BV':''}
+        targv = hdr2ver(spAll_schema.column_meta)
+        meta_spall = {'Date':update, 'RUN2D':run2d}
+        for v in tagv.keys():
+            meta_spall[v] = ''
     elif 'fits_hashes' in meta_spall:
         _ = meta_spall.pop('fits_hashes',None)
-
-    if meta_spLine is None:
-        meta_spLine = {'Date':time.ctime(),'RUN2D':run2d, 
-                       'NLines':'', 'Nobj':''}
-    elif 'fits_hashes' in meta_spall:
-        _ = meta_spall.pop('fits_hashes',None)
+    if len(sdssc2bv_max) > 0:
+        for key, val in sdssc2bv_max.items():
+            if len(val) > 0:
+                meta_spall[key] = str(max(val))
+    meta_spall['Date'] = update
+    if spline:
+        if meta_spLine is None:
+            meta_spLine = {'Date':update,'RUN2D':run2d, 
+                        'NLines':'', 'Nobj':''}
+        elif 'fits_hashes' in meta_spall:
+            _ = meta_spall.pop('fits_hashes',None)
+        meta_spLine['Date'] = update
 
     # Only rebuild global Parquet if something changed
-    if ((not Path(summary_names.spAllfile_parquet).exists()) or 
-        (not Path(summary_names.spAlllitefile_parquet).exists()) or 
-        (not Path(summary_names.splinefile_parquet).exists())):
+    no_exists = ((not Path(summary_names.spAllfile_parquet).exists()) or 
+                (not Path(summary_names.spAlllitefile_parquet).exists()))
+    if spline:
+        no_exists = (no_exists or  
+                     (not Path(summary_names.splinefile_parquet).exists()))
+    if no_exists:
         splog.info('Global Parquet files do not exist, rebuilding...')
         rebuilt = True   
     if rebuilt or force_rebuild:
         _args = dict(run2d='*', mjd='*',obs='*')
         t_frozen_partition_dir = frozen_partition_dir / '{obs}'.format(**f_args) if frozen_partition_dir is not None else None
-        stack_all_parquet(
-            partition_dir,  Path("*") / "spAll" / summary_names.daily_spAll_parquet,
+        modifier = filter_specPrim if custom is not None else compute_specPrim
+        f_out = stack_all_parquet(
+            summary_names, partition_dir,  Path("*") / "spAll" / summary_names.daily_spAll_parquet,
             _args, summary_names.spAllfile_parquet, spAll_schema,
             meta_spall, frozen_partition_dir=t_frozen_partition_dir / 'spAll' if frozen_partition_dir is not None else None,
-            freeze_output=freeze_output, freeze_args = f_args, bkup=bkup, freeze_schema = spAll_freeze_schema, filter_latest = (custom is not None),
-        )
-        
-        stack_all_parquet(
-            partition_dir,  Path("*") / "spAll" / summary_names.daily_spAll_parquet,
-            _args, summary_names.spAlllitefile_parquet, spLite_schema,
-            meta_spall, frozen_partition_dir=t_frozen_partition_dir / 'spAll' if frozen_partition_dir is not None else None,
-            compute_specprimary=True, lite=True, freeze_args = f_args, filter_latest = (custom is not None),
+            freeze_output=freeze_output, freeze_args = f_args, bkup=bkup_summaries if bkup else None, 
+            freeze_schema = spAll_freeze_schema, 
+            modifier = modifier, aux = specprimary.set, print_func = splog.info,
         )
 
+        modifier = filter_specPrim if custom is not None else compute_specPrim
+        
         stack_all_parquet(
-            partition_dir,  Path("*") / "spLine" / summary_names.daily_spline_parquet,
-            _args, summary_names.splinefile_parquet, spLine_schema,
-            meta_spLine, frozen_partition_dir=t_frozen_partition_dir / 'spLine' if frozen_partition_dir is not None else None,
-            compute_specprimary=False, freeze_args = f_args,freeze_output = freeze_output, filter_latest = (custom is not None),
+            summary_names, partition_dir,  Path("*") / "spAll" / summary_names.daily_spAll_parquet,
+            _args, summary_names.spAlllitefile_parquet, spLite_schema,
+            meta_spall, frozen_partition_dir=t_frozen_partition_dir / 'spAll' if frozen_partition_dir is not None else None,
+            clean_function=clean_lite_schema, freeze_args = f_args, modifier = modifier,
+            just_frozen = f_out, aux = specprimary.set, print_func = splog.info,
         )
+        if spline:
+            modifier = filter_latest if custom is not None else hdr_mod
+            stack_all_parquet(
+                summary_names, partition_dir,  Path("*") / "spLine" / summary_names.daily_spline_parquet,
+                _args, summary_names.splinefile_parquet, spLine_schema,
+                meta_spLine, frozen_partition_dir=t_frozen_partition_dir / 'spLine' if frozen_partition_dir is not None else None,
+                freeze_args = f_args,freeze_output = freeze_output, modifier = modifier, 
+                aux = specprimary.set, print_func = splog.info,
+            )
 
     if to_fits:
         splog.info('Converting Parquet Summary Files to Fits')
         splog.info('Converting spAll')
         col_widths = parquet_to_fits(summary_names.spAllfile_parquet, summary_names.spAllfile,
-                        hdr_cards=list(spAll_schema.primary_hdr.keys()),
+                        hdr_cards=list(spAll_schema.primary_hdr.keys()), print_func=splog.info,
                         column_desc={ name: meta["description"] for name, meta in spAll_schema.column_meta.items()},
-                        column_null={ name: val for name, meta, in spAll_schema.column_meta.items()
+                        column_unit={ name: val for name, meta in spAll_schema.column_meta.items() 
+                                    if (val := meta.get("fitsunits")) not in ("", None)},
+                        column_null={ name: val for name, meta in spAll_schema.column_meta.items()
                                      if (val := meta.get("null")) not in ("", None)})
+
 
 
         splog.info('Converting spAll-lite')
         _ = parquet_to_fits(summary_names.spAlllitefile_parquet, summary_names.spAlllitefile,
-                        hdr_cards=list(spLite_schema.primary_hdr.keys()), **col_widths,
+                        hdr_cards=list(spLite_schema.primary_hdr.keys()), **col_widths, print_func=splog.info,
                         column_desc={ name: meta["description"] for name, meta in spLite_schema.column_meta.items()},
-                        column_null={ name: val for name, meta, in spLite_schema.column_meta.items() 
+                        column_unit={ name: val for name, meta in spLite_schema.column_meta.items() 
+                                    if (val := meta.get("fitsunits")) not in ("", None)},
+                        column_null={ name: val for name, meta in spLite_schema.column_meta.items() 
                                      if (val := meta.get("null")) not in ("", None)})
 
-        
-        splog.info('Converting spAllLine')
-        _ = parquet_to_fits(summary_names.splinefile_parquet, summary_names.splinefile,
-                            hdr_cards=list(spLine_schema.primary_hdr.keys()),
-                            column_desc={ name: meta["description"] for name, meta in spLine_schema.column_meta.items()},
-                            column_null={ name: val for name, meta, in spLine_schema.column_meta.items() 
-                                         if (val := meta.get("null")) not in ("", None)})
+        if spline:
+            splog.info('Converting spAllLine')
+            _ = parquet_to_fits(summary_names.splinefile_parquet, summary_names.splinefile,
+                                hdr_cards=list(spLine_schema.primary_hdr.keys()), print_func=splog.info,
+                                column_desc={ name: meta["description"] for name, meta in spLine_schema.column_meta.items()},
+                                column_unit={ name: val for name, meta in spLine_schema.column_meta.items() 
+                                            if (val := meta.get("fitsunits")) not in ("", None)},
+                                column_null={ name: val for name, meta in spLine_schema.column_meta.items() 
+                                            if (val := meta.get("null")) not in ("", None)})
 
     if custom is None:
         plot_sky_locations()
