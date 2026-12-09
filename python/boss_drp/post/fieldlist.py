@@ -3,7 +3,8 @@ from boss_drp import idlspec2d_dir, favicon
 from boss_drp.field import field_to_string, Field
 from boss_drp.utils import match as wwhere
 from boss_drp.utils import (grep, get_lastline, merge_dm,
-                            jdate, retry, path_to_html)
+                            jdate, retry, path_to_html, get_dm)
+from boss_drp.utils.merge_dm import to_astropy_hdu
 from boss_drp.post import plot_sky_targets, plot_sky_locations
 from boss_drp.utils.splog import splog
 from boss_drp.summary import summary_names, fieldlist_name
@@ -12,6 +13,7 @@ from boss_drp.utils.parquet.write import write_parquet
 from boss_drp.utils.parquet.schema import Schema
 from boss_drp.utils.lock import lock, unlock
 from boss_drp.field.fieldquality import fieldquality
+from boss_drp.field.generations import generations
 import os
 import os.path as ptt
 import numpy as np
@@ -338,17 +340,46 @@ def get_survey(row, fieldfile):
             fmap = None
     
         if 'FIELD_CADENCE' in row.keys():
-            if 'bright' in row['FIELD_CADENCE'].lower():
-                row['SURVEY'] = 'mwm-bhm'
-            elif 'dark' in row['FIELD_CADENCE'].lower():
-                row['SURVEY'] = 'bhm-mwm'
-            if ('dark_174x8' in row['FIELD_CADENCE'].lower().replace('_no_apogee_skies','') or
-                'dark_100x8' in row['FIELD_CADENCE'].lower().replace('_no_apogee_skies','')):
-                row['PROGRAMNAME'] = 'FPS-RM'
-            else:
-                row['PROGRAMNAME'] = 'FPS'
-            
-            if int(row['FIELD']) < 100000:
+            gen = generations.find_generation(fieldid = int(row['FIELD']), mjd=int(row['MJD']),
+                                              obs=row['OBSERVATORY'])
+            if 'sdssv' in gen:
+                if 'bright' in row['FIELD_CADENCE'].lower():
+                    row['SURVEY'] = 'mwm-bhm'
+                elif 'dark' in row['FIELD_CADENCE'].lower():
+                    row['SURVEY'] = 'bhm-mwm'
+                if ('dark_174x8' in row['FIELD_CADENCE'].lower().replace('_no_apogee_skies','') or
+                    'dark_100x8' in row['FIELD_CADENCE'].lower().replace('_no_apogee_skies','')):
+                    row['PROGRAMNAME'] = 'FPS-RM'
+                elif 'PROGRAMNAME' not in row:
+                    row['PROGRAMNAME'] = 'FPS'
+                    # if 'OBSMODE' in row:
+                    #     obsmode = row['OBSMODE']
+                    #     if obsmode is not None:
+                    #         for mode, name in [('cluster','cluster'),
+                    #                         ('mc','mc'),
+                    #                         ('dark_faint','DarkFaint'),
+                    #                         ('dark_monit','DarkMonit'),
+                    #                         ('dark_plane','DarkPlane'),
+                    #                         ('bright','bright'),
+                    #                         ('rm','rm')]:
+                    #             if mode in obsmode.lower():
+                    #                 row['PROGRAMNAME'] = f'FPS-{name}'
+                    #                 break
+                    # elif 'DESIGN_MODE' in row:
+                    #     dm = row['DESIGN_MODE']
+                    #     if dm is not None:
+                    #         for mode, name in [('cluster','cluster'),
+                    #                         ('mc','mc'),
+                    #                         ('dark_faint','DarkFaint'),
+                    #                         ('dark_monit','DarkMonit'),
+                    #                         ('dark_plane','DarkPlane'),
+                    #                         ('bright','bright'),
+                    #                         ('rm','rm')]:
+                    #             if mode in dm.lower():
+                    #                 row['PROGRAMNAME'] = f'FPS-{name}'
+                    #                 break
+                
+            if 'commissioning' in gen:
                 if 'PROGRAMNAME' in row.keys():
                     if row['PROGRAMNAME'] == '':
                         row['PROGRAMNAME']  = 'FPS-COMMISSIONING'
@@ -361,6 +392,35 @@ def get_survey(row, fieldfile):
                     row['SURVEY']  = 'Commissioning'
                 if row['FIELD_CADENCE'] == '':
                     row['FIELD_CADENCE'] = 'Commissioning'
+                
+            if 'sdss6' in gen:
+                if 'bright_double' in row['FIELD_CADENCE'].lower():
+                    row['SURVEY'] = 'HGE-DUE'
+                elif 'bright' in row['FIELD_CADENCE'].lower():
+                    row['SURVEY'] = 'DUE-HGE'
+                elif 'dark' in row['FIELD_CADENCE'].lower():
+                    row['SURVEY'] = 'DUE'
+                if ('dark_100x8' in row['FIELD_CADENCE'].lower()):
+                    row['PROGRAMNAME'] = 'FPS-RM'
+                else:
+                    row['PROGRAMNAME'] = 'FPS'     
+                    if 'FIELD_CADENCE' in row:
+                        fc = row['FIELD_CADENCE']
+                        if fc is not None:
+                            for mode, name in [('bright_double','HGE'),
+                                               ('bright_sparse','YSO'),
+                                               ('bright_dense','seismo'),
+                                               ('bright_25x','binaries'),
+                                               ('bright_12x4','binaries'),
+                                               ('bright_40x','clusters'),
+                                               ('dark_100x8', 'rm'),
+                                               ('bright','bright'),
+                                               ('dark_1x4','trigger'),
+                                               ('dark','dark')]:
+                                if mode in fc:
+                                    row['PROGRAMNAME'] = f'FPS-{name}'
+                                    break
+
 
     if 'DESIGN_VERS' not in row.keys():
         try:
@@ -560,13 +620,14 @@ def get_cols(field_class, Field_list, run2d, run1d, legacy = False, skipcart=Non
             
             
             
-            row = get_survey(row, field_class.spField)
 
 
             
             if fieldlist_name.epoch:
                 row['STATUS2D'] = 'Done'
             row = get_2d_status(field_class, row)
+            row = get_survey(row, field_class.spField)
+
             row = get_DesignMode(field_class, row)
             if row['STATUS2D'] != 'RUNNING':
                 row = read_spec1d(row, field_class)
@@ -682,10 +743,10 @@ def get_cols_nospField(field_class, Field_list, run2d, run1d, legacy = False, sk
     field_class.field = row['FIELD']
     field_class.mjd   = row['MJD']
     field_class.set()
-    row = get_survey(row, field_class.spField)
     # Determine public data
     row = publicdata(row)
     row = get_2d_status(field_class, row)
+    row = get_survey(row, field_class.spField)
     row = get_DesignMode(field_class, row)
 
     
@@ -731,10 +792,10 @@ def fieldlist(create=False, topdir=os.getenv('BOSS_SPECTRO_REDUX'), run2d=[os.ge
               run1d=[os.getenv('RUN1D')], outdir=None, legacy=False, custom=None,
               skipcart=None, basehtml=None, datamodel= None, epoch=False, return_tab=False,
               logfile=None, noplot=False, field=None, mjd=None, debug=False, to_fits = True, 
-              abandoned=False, started=False, **kwrd):
-              
-    if datamodel is None:
-        datamodel = ptt.join(idlspec2d_dir, 'datamodel', 'fieldList_dm.par')
+              abandoned=False, started=False, generation = 'sdss5', **kwrd):
+
+    #This assumes the datamodel for non-SDSSV reductions is passed
+    datamodel = get_dm('fieldList_dm.par', path=datamodel, generation=generation)
 
     if basehtml is None:
         basehtml = topdir if topdir is not None else  os.getenv('BOSS_SPECTRO_REDUX')
@@ -768,7 +829,8 @@ def fieldlist(create=False, topdir=os.getenv('BOSS_SPECTRO_REDUX'), run2d=[os.ge
     if ptt.exists(fitsfile) and create is False:
         return(Table(fits.getdata(fitsfile,1)))
     
-    Field_list = Table(merge_dm(table=Table(), ext = 'FIELDLIST', name = 'FIELDLIST', dm =datamodel).data)
+    Field_list = merge_dm(table=Table(), ext='FIELDLIST', name='FIELDLIST', dm=datamodel).table
+    #Field_list = Table(merge_dm(table=Table(), ext = 'FIELDLIST', name = 'FIELDLIST', dm =datamodel).data)
     Field_list.add_column(Column(name='PLOTSN', dtype=object))
     Field_list.add_column(Column(name='DATA', dtype=object))
     Field_list.add_column(Column(name='PLOTS', dtype=object))
@@ -873,7 +935,7 @@ def fieldlist(create=False, topdir=os.getenv('BOSS_SPECTRO_REDUX'), run2d=[os.ge
         else:
             Field_list = None
         retry(plot_sky_locations, retries=3, delay=5, logger=splog.log)
-        if not ptt.exists(ptt.join(fieldlist_name.outdir,'SDSSV2.png')):
+        if not ptt.exists(ptt.join(fieldlist_name.outdir,'SDSS2.png')):
             summary_names.set(topdir, srun2d,epoch=epoch, custom=custom)
             retry(plot_sky_targets, retries=3, delay=5, logger=splog.log, nobs=True)
     elif return_tab:
@@ -950,10 +1012,19 @@ def write_fieldlist(Field_list, srun2d, datamodel, legacy=False, to_fits=False):
         return        
 
     splog.info('Formatting Fits File')
-    Field_list = merge_dm(table=Field_list, ext = 'FIELDLIST', name = 'FIELDLIST',
-                    dm =datamodel, drop_cols=['PLOTSN','DATA','PLOTS'])
+    field_model = to_astropy_hdu(merge_dm(
+        table=Field_list,
+        ext='FIELDLIST',
+        name='FIELDLIST',
+        dm=datamodel,
+        drop_cols=['PLOTSN', 'DATA', 'PLOTS'],
+    ))
 
-    hdu = merge_dm(ext='Primary', hdr = metadata, dm = datamodel)
+    primary_model = to_astropy_hdu(merge_dm(
+        ext='Primary',
+        hdr=metadata,
+        dm=datamodel,
+    ))
        
     splog.info('writing: '+fieldlist_name.name)
     hdul = fits.HDUList([hdu, Field_list])
@@ -991,6 +1062,8 @@ def html_format(column, cols_dic):
 def html_writer(Field_list, name, run2d, legacy, sorts=['field','mjd'], order=None,
                 title='SDSS Spectroscopy Fields Observed List', obss=[None, 'LCO','APO']):
     #run2d = run2d.replace('-',',')
+    Field_list.convert_bytestring_to_unicode()
+
     if order is not None:
 
         fl_pd = Field_list[list(order.keys())].to_pandas()
