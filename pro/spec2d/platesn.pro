@@ -97,6 +97,11 @@ pro platesn, objflux, objivar, andmask, plugmap, loglam, $
        offsets = where(plugmap.fiber_offset ne 0, ctoff)
        if ctoff ne 0 then objivar[offsets]=0
    endif
+   if (tag_exist(plugmap, 'too') EQ 1) then begin
+       toos = where(plugmap.too ne 0, cttoo)
+       if cttoo ne 0 then objivar[toos]=0
+   endif
+
    gwave = where(loglam GT alog10(4000) AND loglam LT alog10(5500), ctg)
    rwave = where(loglam GT alog10(5600) AND loglam LT alog10(6900), ctr)
    iwave = where(loglam GT alog10(6910) AND loglam LT alog10(8500), cti)
@@ -124,6 +129,10 @@ splog, ctg, ctr, cti
    ; Do the same S/N calculation as in apo2d/quickextract.pro
 
    for ifib=0, nfiber-1 do begin
+      if plugmap[ifib].offsetid ne 1 then begin
+         snvec[*,ifib] = [-1, -1, -1]
+         continue
+      endif
       if plugmap[ifib].offsetid ne 1 then begin
          snvec[*,ifib] = [-1, -1, -1]
          continue

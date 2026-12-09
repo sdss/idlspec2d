@@ -4,7 +4,7 @@ from boss_drp.field import (field_to_string, Fieldtype, Field)
 from boss_drp.utils import (find_nearest_indx, Sphdrfix, getcard)
 from boss_drp.utils.reject import Reject
 from boss_drp.prep.GetconfSummary import find_plPlugMapM, get_confSummary
-
+from boss_drp.prep.flag_manual_cal import check_manual_cal
 from sdss_access import __version__ as saver
 from tree import __version__ as treever
 
@@ -219,6 +219,9 @@ def get_FieldTaiMatch_master_cal(flats, arcs):
     return mflat, marc
 
 def get_master_cal(allexps,dropMaster=True, obs='APO', mjd='', hart=False):
+
+    _, traceflatid = check_manual_cal(type='TRACEFLAT', obs = obs, mjd = mjd)
+    _, tracearcid = check_manual_cal(type='TRACEARC', obs = obs, mjd = mjd)
     allexps['flavor'] = allexps['flavor'].astype(object)
     if (obs.upper() == 'LCO'):
         allexps = mark_LCOfixedScreenCals(allexps)
@@ -235,13 +238,23 @@ def get_master_cal(allexps,dropMaster=True, obs='APO', mjd='', hart=False):
         if len(flats) == 0:
             splog.info(f'Warning: No Valid Flats (mjd:{mjd})')
         return (None if not dropMaster else allexps)
-        
-    if (obs.upper() == 'LCO'):
-        mflat, marc = get_FixedScreen_master_cal(flats, arcs)
-        if mflat is None:
-            mflat, marc = get_FieldTaiMatch_master_cal(flats, arcs)
+
+    if traceflatid is not None:
+        mflat = flats[flats['EXPOSURE'] == traceflatid]
     else:
-        mflat, marc = get_FieldTaiMatch_master_cal(flats, arcs)
+        mflat = flats
+    if tracearcid is not None:
+        marc = arcs[arcs['EXPOSURE'] == tracearcid]
+    else:
+        marc = arcs
+
+    if ((len(marc) >= 1) or (len(mflat) > 1)):
+        if (obs.upper() == 'LCO'):
+            mflat, marc = get_FixedScreen_master_cal(mflat, marc)
+            if mflat is None:
+                mflat, marc = get_FieldTaiMatch_master_cal(mflat, marc)
+        else:
+            mflat, marc = get_FieldTaiMatch_master_cal(mflat, marc)
 
     if len(mflat) > 0:
         flats = allexps[np.where(allexps['EXPOSURE'].data == mflat['EXPOSURE'].data)[0]]

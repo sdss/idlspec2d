@@ -772,7 +772,14 @@ highrej=50
       filter = 'i'
       mag = plugsort.mag[3]
    endelse
-   sncoeff = fitsn_jb(mag, snvec, sncode='spreduce', filter=filter, $
+
+   mask = replicate(1B, n_elements(mag))
+   if tag_exist(plugsort,'TOO') then mask = plugsort.too EQ 0
+   if tag_exist(plugsort,'fiber_offset') then mask *= plugsort.fiber_offset EQ 0
+   igood = where(mask, ngood)
+
+
+   sncoeff = fitsn_jb(mag[igood], snvec[igood], sncode='spreduce', filter=filter, $
     redden=sxpar(objhdr,'REDDEN*'), sn2=sn2, dered_sn2=dered_sn2)
 
    sxaddpar,objhdr,'FRAMESN2', sn2[0], "(S/N)^2 at fidicial magnitude"

@@ -76,6 +76,7 @@ function plotsn_good, plugmap, jband, snvec, iband, igood, s1, s2, $
    if (keyword_set(fitmag)) then $
     qgood *= (plugmap.mag[jband] GT fitmag[0] $
      AND plugmap.mag[jband] LT fitmag[1])
+   if tag_exist(plugmap, 'TOO') then qgood *= (plugmap.too EQ 0)
    igood = where(qgood, ngood)
    if (ngood LT 3) then $
     splog, 'Warning: Too few non-sky objects to plot in band #', iband

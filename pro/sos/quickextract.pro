@@ -440,8 +440,18 @@ obs = getenv('OBSERVATORY')
  ;----------
    ; Find which fibers are sky fibers + object fibers
 
-   iobj = where(strtrim(plugsort.objtype,2) NE 'SKY' AND plugsort.fiberid GT 0 AND meansn GT 0.2 AND strtrim(plugsort.objtype,2) NE 'NA' AND $
-                plugsort.fibermask EQ 0 AND plugsort.FIBER_OFFSET EQ 0 AND plugsort.mag[icolor] GT 0 AND $
+   too_mask = replicate(1B, n_elements(plugsort))
+
+   if tag_exist(plugsort, 'TOO') then too_mask = plugsort.too EQ 0
+
+   iobj = where(strtrim(plugsort.objtype,2) NE 'SKY' AND $
+                plugsort.fiberid GT 0 AND $
+                meansn GT 0.2 AND $
+                strtrim(plugsort.objtype,2) NE 'NA' AND $
+                plugsort.fibermask EQ 0 AND $
+                plugsort.FIBER_OFFSET EQ 0 AND $
+                plugsort.mag[icolor] GT 0 AND $
+                too_mask AND $
                 not strmatch(plugsort.FIRSTCARTON, 'bhm_gua_*', /fold_case))
    if (iobj[0] NE -1) then begin
 	splog,'#########################     CHECK       ##############################'
@@ -492,6 +502,8 @@ splog, sn2
                                 'FIBERMAG', plugsort.mag[icolor], $
                                 'RAWFLUX', float(meanobjsub),$
                                 'RAWFLUX_IVAR',float(meanobjsubivar),$
+                                'CatalogID',plugsort.catalogid, $
+                                'TOO',plugsort.too,$
                                 'SN2VECTOR', float(meansn^2), $
                                 'SN2', float(sn2),$
                                 'SEEING', float(sxpar(hdr, 'GSEEING')),$
@@ -505,9 +517,9 @@ splog, sn2
    if keyword_set(sdssv_sn2) then sxaddpar, hdr, 'FSN2_v2', sn2_v2_def
    if keyword_set(sn2_15) then sxaddpar, hdr, 'FSN2_15', sn2_15_def
    
-   sxaddpar, hdr, 'TSETFILE', tsetfile
-   sxaddpar, hdr, 'WSETFILE', wsetfile
-   sxaddpar, hdr, 'FFLAT', fflatfile    
+   sxaddpar, hdr, 'TSETFILE', FILE_BASENAME(tsetfile)
+   sxaddpar, hdr, 'WSETFILE', FILE_BASENAME(wsetfile)
+   sxaddpar, hdr, 'FFLAT', FILE_BASENAME(fflatfile)
 
    mwrfits_named, objsub, outsci, hdr=hdr, name='OBJSUB', /create
    mwrfits_named, objsubivar, outsci, name='OBJSUBIVAR'
@@ -516,11 +528,21 @@ splog, sn2
 
 
    superflat = mrdfits(fflatfile,3)
-   divideflat, objsub, invvar=objsubivar, superflat, /quiet
+   supernorm = fltarr(size(superflat, /dimens))
 
+   for i=0, nfiber-1 do begin
+      sf = superflat[*,i]
+      continuum = median(sf, 201)
 
+      good = where(sf GT 0 AND continuum GT 0, ngood)
+      if ngood GT 0 then $
+         supernorm[good,i] = sf[good] / continuum[good]
+   endfor
+   divideflat, objsub, invvar=objsubivar, supernorm, /quiet
+
+; Not the true superflat corrected, but artifacts removed
    mwrfits_named, objsub, outsci, name='OBJSUBF'
-   mwrfits_named, objsubivar, outsci, name='OBJSUBFIVAR'
+   mwrfits_named, objsubivar, outsci, name='OBJSUBFIVAR' 
 ;   mwrfits_named, relchi2set, outsci, name='RELCHI2'
 
    return, rstruct

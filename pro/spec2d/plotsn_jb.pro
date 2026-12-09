@@ -77,7 +77,9 @@ function plotsn_good, plugmap, jband, snvec, iband, igood, s1, s2, $
       qgood *= plugmap.fiber_offset eq 0
    endif 
 
-
+   if (tag_exist(plugmap, 'too') EQ 1) then begin
+      qgood *= plugmap.too eq 0
+   endif 
 
    igood = where(qgood, ngood)
    if (ngood LT 3) then $

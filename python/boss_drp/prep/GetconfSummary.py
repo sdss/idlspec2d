@@ -15,6 +15,7 @@ except:
             if configid:
                 return self._confSumm(ftype, configid=configid, obs=obs)
         def _confSumm(self,ftype,configid=None, obs=None):
+            #TODO check for sdss6
             plugmapDir = Pathlib(os.getenv('SDSSCORE_DIR')) / obs.lower() / 'summary_files'
             try:
                 if int(configid) == -999:
@@ -47,6 +48,7 @@ from pydl.pydlutils.yanny import read_table_yanny
 import os.path as ptt
 from glob import glob
 import numpy as np
+from itertools import product
 
 class MissingFile(Exception):
     """Exception raise for missing plPlugMapM or confSummary file"""
@@ -109,13 +111,22 @@ def find_confSummary(confid, obs=None, no_remote=False, release='sdsswork'):
     path_ops = {'configid': confid, 'obs': obs.lower()}
     fibermap_file = None
 
-    if path.exists('confSummaryF_test', **path_ops):
-        #local confSummaryF file exists
-        fibermap_file = path.full('confSummaryF_test', **path_ops)
-    elif path.exists('confSummary_test', **path_ops):
-        #Local confSummary file exists
-        fibermap_file = path.full('confSummary_test', **path_ops)
-    else:
+    for fftype, ftype in product(
+        ['confSummaryF', 'confSummary', 'confSummaryFS', 'confSummaryS'], # version of the confsummary (FVC, raw, FVC+APOGEE Skys, raw+APOGEE Skys)
+        ['parquet', 'par'],
+    ):
+        path_ops['ftype'] = ftype
+        try:
+            f_path = path.full(fftype, **path_ops)
+            if ftype == 'parquet':
+                f_path = f_path.replace('.par','.parquet')
+            
+            if path.exists('', full=f_path):
+                fibermap_file = f_path
+                break
+        except AssertionError:
+            continue
+    if fibermap_file is None:
         #No confSummary file exists
         fibermap_file = path.full('confSummary', **path_ops)
         if splog is None:
