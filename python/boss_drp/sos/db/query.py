@@ -1,8 +1,12 @@
 
 try:
-    from sdssdb.peewee.sdss5db import opsdb, targetdb
-except ImportError:
-    pass
+    import sdssdb
+    from boss_drp.database import orm
+    #from sdssdb.peewee.sdss5db import opsdb, targetdb
+except ModuleNotFoundError:
+    sdssdb = None
+    orm = None
+
 from datetime import datetime, timedelta
 import os
 from astropy.time import Time
@@ -12,15 +16,18 @@ b_camera = 'b2' if os.getenv('OBSERVATORY') == 'LCO' else 'b1'
 r_camera = 'r2' if os.getenv('OBSERVATORY') == 'LCO' else 'r1'
 
 def robodamus(sjd = None):
-    pred = opsdb.PredSnr
-    cf = opsdb.CameraFrame
-    exp = opsdb.Exposure
-    design = targetdb.Design
-    cfg = opsdb.Configuration
-    queue = opsdb.Queue
+    if orm is None:
+        print("ERROR: sdssdb is not installed.  Cannot query database for SN2 values.")
+        return None
+    pred = orm.opsdb.PredSnr
+    cf = orm.opsdb.CameraFrame
+    exp = orm.opsdb.Exposure
+    design = orm.targetdb.Design
+    cfg = orm.opsdb.Configuration
+    queue = orm.opsdb.Queue
 
-    r1_db = opsdb.Camera.get(label=r_camera)
-    b1_db = opsdb.Camera.get(label=b_camera)
+    r1_db = orm.opsdb.Camera.get(label=r_camera)
+    b1_db = orm.opsdb.Camera.get(label=b_camera)
 
     if not sjd:
         use_time = datetime.now() - timedelta(hours=3)

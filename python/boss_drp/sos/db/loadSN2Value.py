@@ -3,10 +3,8 @@ from boss_drp.sos import filecheck
 try:
     import sdssdb
     sdssdb.autoconnect = False
-    from sdssdb.peewee.sdss5db.targetdb import database
     sdssdb.auto_reflect = False
-    from sdssdb.peewee.sdss5db import opsdb, targetdb
-    import sdssdb
+    from boss_drp.database import orm
 except:
     pass
     
@@ -169,9 +167,9 @@ def addOrUpdateExposure(cfg):
     """Add or update an exposure record with the (s/n)^2"""
 
     try:
-        db_config =  opsdb.Configuration.get_or_create(configuration_id=cfg.confID, design=cfg.design)[0]
+        db_config =  orm.opsdb.Configuration.get_or_create(configuration_id=cfg.confID, design=cfg.design)[0]
     except:
-        db_config = opsdb.Configuration.create(design=cfg.design)
+        db_config = orm.opsdb.Configuration.create(design=cfg.design)
                             
 
     useTime = Time(float(getStartTime(cfg)),format="mjd").datetime #getMJD(cfg)
@@ -180,8 +178,8 @@ def addOrUpdateExposure(cfg):
     #   In order to deal with the exposure we need some keys into other tables
     try:
         (expNum, camName) = getFitsInfo(cfg)
-        camera = opsdb.Camera.get(label=camName)
-        db_flavor = opsdb.ExposureFlavor.get(pk=1)  # science
+        camera = orm.opsdb.Camera.get(label=camName)
+        db_flavor = orm.opsdb.ExposureFlavor.get(pk=1)  # science
     except:
         print("Could not retrieve camera, survey or instrument\n\n")
         raise
@@ -189,7 +187,7 @@ def addOrUpdateExposure(cfg):
     #   Check to see if the exposure exists
    
     try:
-        db_exp = opsdb.Exposure.get_or_none(configuration=db_config,
+        db_exp = orm.opsdb.Exposure.get_or_none(configuration=db_config,
                                               exposure_no = expNum)
     except:
         print("Problem querying for Exposure! \n\n")
@@ -205,7 +203,7 @@ def addOrUpdateExposure(cfg):
     if db_exp is None:
         if cfg.verbose:
             print("Creating new Exposure record.")
-        db_exp = opsdb.Exposure.create(configuration=db_config,
+        db_exp = orm.opsdb.Exposure.create(configuration=db_config,
                                        start_time=useTime,
                                        exposure_no = expNum,
                                        comment = "",
@@ -216,7 +214,7 @@ def addOrUpdateExposure(cfg):
     #   Check to see if the camera-frame exists
     cframe = None
     try:
-        cframe = opsdb.CameraFrame.get_or_none(exposure=db_exp,
+        cframe = orm.opsdb.CameraFrame.get_or_none(exposure=db_exp,
                                                camera=camera)
 
     except:
@@ -248,7 +246,7 @@ def addOrUpdateExposure(cfg):
             print("Creating new CameraFrame record.")
 #        cframe = opsdb.CameraFrame.create(exposure=db_exp, camera=camera,
 #                                          sn2=sn2val,sn2_v2=sn2val_2, comment = comment)
-        cframe = opsdb.CameraFrame.create(exposure=db_exp, camera=camera,
+        cframe = orm.opsdb.CameraFrame.create(exposure=db_exp, camera=camera,
                                           sn2=sn2val, sn2_15=sn2val_15, comment = comment)
     else:
         cframe.comment = comment + "," + cframe.comment
@@ -281,13 +279,13 @@ def loadSN2Values(fits, verbose=False, update=False, sdssv_sn2=False):
     if cfg.confID == '000000': return
     if cfg.design == '00000': return
     
-    if (not database.connected) or (not database.execute_sql("SELECT 1")):
+    if (not orm.database.connected) or (not orm.database.execute_sql("SELECT 1")):
         print('connecting to sdssDB')
         try:
-            database.close()
+            orm.database.close()
         except:
             pass
-        database.connect()
-    with database.atomic():
+        orm.database.connect()
+    with orm.database.atomic():
         addOrUpdateExposure(cfg)
     

@@ -14,21 +14,33 @@ from boss_drp.prep.readfibermaps.db_tools import get_Catalog
 
 import os
 try:
-    from sdssdb.peewee.sdss5db import opsdb, targetdb
-    opsdb.database.set_profile(load_env('DATABASE_PROFILE', default='pipelines'))
     import sdssdb
     SDSSDBVersion = os.getenv('SDSSDB_VER',None)
     if SDSSDBVersion is None:
         SDSSDBVersion=sdssdb.__version__
     db = True
-except:
-    if load_env('DATABASE_PROFILE', default='pipelines').lower() in ['pipelines','operations']:
-        splog.log('ERROR: No SDSSDB access')
-    else:
-        splog.log('WARNING: No SDSSDB access')
-    SDSSDBVersion='N/A'
+    from boss_drp.database import orm
+except ModuleNotFoundError:
     sdssdb = None
+    orm = None
     db = False
+    SDSSDBVersion = 'N/A'  
+
+#     from sdssdb.peewee.sdss5db import opsdb, targetdb
+#     opsdb.database.set_profile(load_env('DATABASE_PROFILE', default='pipelines'))
+#     import sdssdb
+#     SDSSDBVersion = os.getenv('SDSSDB_VER',None)
+#     if SDSSDBVersion is None:
+#         SDSSDBVersion=sdssdb.__version__
+#     db = True
+# except:
+#     if load_env('DATABASE_PROFILE', default='pipelines').lower() in ['pipelines','operations']:
+#         splog.log('ERROR: No SDSSDB access')
+#     else:
+#         splog.log('WARNING: No SDSSDB access')
+#     SDSSDBVersion='N/A'
+#     sdssdb = None
+#     db = False
 
 import numpy as np
 from os import makedirs
@@ -50,13 +62,14 @@ def expsByEpoch(fieldPk, db=True, release='sdsswork', V_TARG='*', no_remote=Fals
     """
 
     if db:
-        Design = targetdb.Design
-        Conf = opsdb.Configuration
-        Exp = opsdb.Exposure
-        Field = targetdb.Field
-        Cadence = targetdb.Cadence
-        d2f = targetdb.DesignToField
-        DesignToStatus = opsdb.DesignToStatus
+        
+        Design = orm.targetdb.Design
+        Conf = orm.opsdb.Configuration
+        Exp = orm.opsdb.Exposure
+        Field = orm.targetdb.Field
+        Cadence = orm.targetdb.Cadence
+        d2f = orm.targetdb.DesignToField
+        DesignToStatus = orm.opsdb.DesignToStatus
 
         exposures = Design.select(Design.design_id, d2f.exposure.alias("exp_num"),Exp.pk)\
                         .join(Conf).join(Exp).switch(Design).join(d2f)\
@@ -115,8 +128,8 @@ def getDesignStatus(allexps, db=True, release='sdsswork', V_TARG='*', no_remote=
     designs = designs.tolist()
     if db:
 
-        Design = targetdb.Design
-        DesignToStatus = opsdb.DesignToStatus
+        Design = orm.targetdb.Design
+        DesignToStatus = orm.opsdb.DesignToStatus
     
         tstatus = Design.select(Design.design_id, DesignToStatus.completion_status_pk, DesignToStatus.manual, DesignToStatus.mjd)\
                         .join(DesignToStatus).where(Design.design_id.in_(designs)).dicts()
@@ -179,13 +192,13 @@ def get_FieldMeta(allexps, plates=False, db=True, release='sdsswork', V_TARG='*'
     splog.log('Getting DesignIDs')
 
     if db:
-        Design = targetdb.Design
-        Conf = opsdb.Configuration
-        Field = targetdb.Field
-        Cadence = targetdb.Cadence
-        d2f = targetdb.DesignToField
-        Version = targetdb.Version
-        Obs = targetdb.Observatory
+        Design = orm.targetdb.Design
+        Conf = orm.opsdb.Configuration
+        Field = orm.targetdb.Field
+        Cadence = orm.targetdb.Cadence
+        d2f = orm.targetdb.DesignToField
+        Version = orm.targetdb.Version
+        Obs = orm.targetdb.Observatory
 
         conf = Conf.select(Conf.configuration_id, Conf.design_id).where(Conf.configuration_id.in_(configID)).dicts()
     else:
@@ -276,7 +289,7 @@ def getExpID(expPK, db=True, release='sdsswork', V_TARG='*', no_remote=False, ob
         Gets exposure number from exposure primary key
     """
     if db:
-        Exp = opsdb.Exposure
+        Exp = orm.opsdb.Exposure
         exp = Exp.select(Exp.exposure_no, Exp.pk, Exp.start_time).where(Exp.pk == expPK).dicts()[0]
     else:
         Exp = get_Catalog(f'mos_target_opsdb_{obs}_exposure', release=release, no_remote=no_remote)
@@ -463,6 +476,15 @@ def fps_field_epoch(field, topdir=None, run2d=None, clobber=False, lco = False, 
     db_args = {'db': db, 'release': release, 'V_TARG': V_TARG, 
                'no_remote': no_remote, 'obs': ('lco' if lco else 'apo')}
 
+    old_database = orm.opsdb.database
+    if old_database.connected:
+        old_database.close()
+    orm.swap(obs=db_args['obs'], field = field)
+    orm.opsdb.database.set_profile(boss_drp.database_profile)
+    os.environ['OBSERVATORY'] = db_args['obs'].upper()
+    database = orm.opsdb.database
+    database.connect()  # This will recreate the base model class and reload all the model classes
+
     allexps = get_exp_spx(topdir, run2d, field, lco=lco, **db_args)
     if allexps is None:
         return
@@ -641,10 +663,10 @@ def spplan_epoch(daily = False):
     try:
         if lco is True:
             os.environ['OBSERVATORY'] = 'LCO'
-            opsdb.database.connect()  # This will recreate the base model class and reload all the model classes
+            orm.opsdb.database.connect()  # This will recreate the base model class and reload all the model classes
         else:
             os.environ['OBSERVATORY'] = 'APO'
-            opsdb.database.connect()  # This will recreate the base model class and reload all the model classes
+            orm.opsdb.database.connect()  # This will recreate the base model class and reload all the model classes
     except:
         if config.pipe['plan.epoch.use_mos_target'] is True:
             splog.warning('No SDSSDB access...  building FPS plans using MOS Target Product to determine epochs')

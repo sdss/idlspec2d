@@ -6,16 +6,21 @@ from boss_drp import daily_dir, favicon, idlspec2d_dir, QA_DIR
 from boss_drp.utils.splog import splog
 from boss_drp.utils import match as wwhere
 try:
-    from sdssdb.peewee.sdss5db.targetdb import database
-    if not MOUNTAIN:
-        test = database.set_profile(database_profile)
-    from sdssdb.peewee.sdss5db.targetdb import Field, Cadence, DesignMode, Design, DesignToField
-    from sdssdb.peewee.sdss5db import opsdb
-    from sdssdb.peewee.sdss5db.opsdb import Exposure, CameraFrame, Camera
+    import sdssdb
+    from boss_drp.database import orm   
+    #from sdssdb.peewee.sdss5db.targetdb import database
+    #if not MOUNTAIN:
+    #    test = database.set_profile(database_profile)
+    #from sdssdb.peewee.sdss5db.targetdb import Field, Cadence, DesignMode, Design, DesignToField
+    #from sdssdb.peewee.sdss5db import opsdb
+    #from sdssdb.peewee.sdss5db.opsdb import Exposure, CameraFrame, Camera
 except:
-    if load_env('DATABASE_PROFILE', default='pipelines').lower() in ['pipelines','operations']:
+    if database_profile.lower() in ['pipelines','operations']:
         print('ERROR: No SDSSDB access')
         exit()
+    #if load_env('DATABASE_PROFILE', default='pipelines').lower() in ['pipelines','operations']:
+    #    print('ERROR: No SDSSDB access')
+    #    exit()
     else:
         print('WARNING: No SDSSDB access')
 
@@ -61,6 +66,10 @@ filters = ['G','R','I']
 
 
 def load_fields(clobber_lists=False, cron = False):
+    DesignToField = orm.targetdb.DesignToField
+    Design = orm.targetdb.Design
+    DesignMode = orm.targetdb.DesignMode
+    Field = orm.targetdb.Field
     if not ptt.exists(ptt.join(daily_dir,'etc', 'RM_fields')) or clobber_lists is True:
         try:
             rm_fields = []
@@ -171,6 +180,8 @@ def plot_QA(run2ds, test, mjds={}, obs='APO', testp='test/sean/', clobber_lists=
             publish = False, epoch=False, cron = False, fast_opsdb=False, html=False,
             html_name = None, fieldids = None, output_dir = None, compare=False, 
             start_mjd=None, end_mjd = None):
+
+    orm.swap(release='sdss5')
 
     if cron:
         makedirs(ptt.join(daily_dir,'logs','QA'),exist_ok=True)
@@ -733,11 +744,21 @@ def plot_QA(run2ds, test, mjds={}, obs='APO', testp='test/sean/', clobber_lists=
 
             if cron: splog.info(f'Reading OPSDB Exposures')
             try:
+                old_database = orm.opsdb.database
+                if old_database.is_connected():
+                    old_database.close()
+                opsdb = orm.opsdb
                 opsdb.database.set_profile('operations')
                 environ['OBSERVATORY'] = obs.upper()
                 opsdb.database.connect()  # This will recreate the base model class and reload all the model classes
                 CCDs = ['b2','r2'] if obs.upper() == 'LCO' else ['b1','r1']
-                from sdssdb.peewee.sdss5db.opsdb import Exposure, CameraFrame, Camera, Configuration
+                Exposure = opsdb.Exposure
+                CameraFrame = opsdb.CameraFrame
+                Camera = opsdb.Camera
+                Configuration = opsdb.Configuration
+                Design = opsdb.Design
+                DesignMode = opsdb.DesignMode
+                #from sdssdb.peewee.sdss5db.opsdb import Exposure, CameraFrame, Camera, Configuration
             except Exception as e:
                 print(e)
                 if not cron: warnings.warn('No Connection to the SDSS-V OpsDB (internal only)', UserWarning)

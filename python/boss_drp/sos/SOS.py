@@ -35,13 +35,15 @@ import traceback
 try:
     import sdssdb
     sdssdb.autoconnect = False
-    from sdssdb.peewee.sdss5db.targetdb import database
+    #from sdssdb.peewee.sdss5db.targetdb import database
     sdssdb.auto_reflect = False
-    from sdssdb.peewee.sdss5db.targetdb import Design
-    from sdssdb.peewee.sdss5db.opsdb import Configuration
+    #from sdssdb.peewee.sdss5db.targetdb import Design
+    #from sdssdb.peewee.sdss5db.opsdb import Configuration
+    from boss_drp.database import orm
     splog.add_external_handlers(sdssdb.log.name)
-except:
+except ModuleNotFoundError:
     sdssdb = None
+    orm = None
 
 ####
 class fs_Config:
@@ -111,6 +113,9 @@ def plugging(cfg):
 def Mode(cfg):
     start_time = time.time()
     if (sdssdb is not None) and (cfg.run_config.fps is True):
+        database = orm.targetdb.database
+        Design = orm.targetdb.Design
+        Configuration = orm.opsdb.Configuration
         try:
             if (not database.connected) or (not database.execute_sql("SELECT 1")):
                 splog.info('connecting to sdssDB')
@@ -809,7 +814,7 @@ def watch(workers):
                 tpause = 0
             if (spause >= disconnect) and (disconnect != -1):
                 try:
-                    database.close()
+                    orm.database.close()
                     disconnect = -1
                 except:
                     pass
@@ -843,6 +848,10 @@ def SOS(CCD, exp=None, mjd=None, catchup=False, redoMode=False,systemd=False, no
 
                 #    Find correct MJD to start on
                 initializeMJD()
+
+                #  Swap to the correct database
+                orm.swap(MJD = SOS_config.MJD, obs = os.getenv('OBSERVATORY').lower())
+
                 #    Create poll workers and initialize file counts
                 pollWorkers = createPollWorkers()
                 if SOS_config.catchup or SOS_config.redo: redo(pollWorkers)
