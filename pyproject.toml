@@ -1,9 +1,9 @@
 [project]
 name = "idlspec2d"
-version = "6.2.2dev"
+version = "6.3.0.b1"
 description = "SDSS BOSS Data Reduction Pipeline"
 readme = "README.md"
-requires-python = ">=3.9,<3.12"
+requires-python = ">=3.11,<3.12"
 authors = [ {name = "Sean Morrison", email = "smorris0@illinois.edu"} ]
 keywords = ["astronomy", "software", "pipeline"]
 urls = { homepage = "https://github.com/sdss/idlspec2d", repository = "https://github.com/sdss/idlspec2d", documentation = "https://sdss-idlspec2d.readthedocs.org" }
@@ -53,28 +53,32 @@ sdR_hdrfix = "boss_drp.cli.boss_drp.tools:run_sdR_hdrfix"
 BOSS_log = "boss_drp.cli.SOS:run_log"
 
 [project.optional-dependencies]
- dev = [ "sdss_access", "sdss_tree", "sdsstools", "sdss_semaphore", "pyxcsao" ]
- dev_db = ["sdssdb"]
  utah = [
       "ipython", 
       "jupyterlab>=4.1.5",
       "sdssdb",
       "pgpasslib",
-      "sqlalchemy==1.4.23",
-      "flask==2.1.2",
+      "sdss-slurm",
+      "ipympl"
       ]
- sdss_slurm = [
-      "pgpasslib", 
-      "sqlalchemy==1.4.23", 
-      "flask==2.1.2", 
-      "sdss-slurm", 
-      "flask_sqlalchemy==2.5.1",
-      "psycopg2",
-      "werkzeug==2.0.1",
-      ]
+ dev = [
+      "ipython", 
+      "jupyterlab>=4.1.5",
+      "sdssdb",
+      "pgpasslib",
+      "sdss-slurm",
+      "sdss-access",
+      "sdss-tree",
+      "sdsstools",
+      "sdss-semaphore",
+      "pyxcsao",
+      "astro-pyvista",
+      "ipympl"
+ ]
  sos = [
       "sdssdb",
       "ipython",
+      "astro-pyvista"
       ]
  sos_pin = [
       "sdssdb",
@@ -87,6 +91,7 @@ BOSS_log = "boss_drp.cli.SOS:run_log"
       "scikit-image<=0.24.0",
       "duckdb==1.2.2",
       "scipy==1.12.0",
+      "astro-pyvista"
       ]
  docs = [
       "sphinx>=4.0.0",
@@ -100,23 +105,12 @@ BOSS_log = "boss_drp.cli.SOS:run_log"
       ]
 
 [tool.uv.sources]
- sdssdb = [
-     { path = '/home/sdss5/software/sdssdb/main/', editable = true, extra = 'sos'},
-     { path = '/home/sdss5/software/sdssdb/main/', editable = true, extra = 'sos_pin'},
-     { git = 'https://github.com/sdss/sdssdb.git', editable = true, extra = 'dev_db'}
- ]
- sdss_access = [{git = 'https://github.com/sdss/sdss_access.git', editable = true, extra = 'dev'}]
- sdss_tree = [{git = 'https://github.com/sdss/tree.git', editable = true, extra = 'dev'}]
- sdsstools = [{git = 'https://github.com/sdss/sdsstools.git', editable = true, extra = 'dev'}]
- sdss_semaphore = [{git = 'https://github.com/sdss/semaphore.git', editable = true, extra = 'dev'}]
- pyxcsao = [{git = 'https://github.com/mkounkel/pyxcsao.git', editable = true, extra = 'dev'}]
- sdss-slurm = [{git = 'ssh://git@github.com/sdss/slurm.git@main'}]
- astro-pyvista  = [{git = 'https://github.com/holtzmanjon/pyvista.git', tag = "0.4.3", editable = true}]
- PyAstronomy = [{git = 'https://github.com/sczesla/PyAstronomy.git', rev = "ed5065fe057364495f8df79c0a990aaf15d67414"}]
+PyAstronomy = { git = "https://github.com/sczesla/PyAstronomy.git", rev = "ed5065fe057364495f8df79c0a990aaf15d67414" }
+sdss-slurm = { git = "ssh://git@github.com/sdss/slurm.git", rev = "as5" }
 
 [tool.uv]
 conflicts = [
-    [{extra = "sos"}, {extra = "utah"}, {extra = "sos_pin"}]
+    [{extra = "sos"}, {extra = "utah"}, {extra = "sos_pin"}, { extra = "dev" }]
 ]
 
 
