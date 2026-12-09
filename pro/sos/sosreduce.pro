@@ -297,8 +297,7 @@ pro sosreduce, filename, indir=indir, outdir=outdir, designMode=designMode, $
        splog, 'FLAVOR=', flavor, ' CONFID=', config, ' MJD=', mjd
    endelse
 
-   platetype0='BHM';'BOSSHALF'
-   platetype1='BHM&MWM';'APOGEE-BOSS'
+   platetypelist = ['FPS','BHM','BHM&MWM','BOSSHALF','APOGEE-BOSS']
 ;; Modified by Vivek for omitting the manga plates. 
 ;; Modified by HJIM for the SDSS-V. 
    if (flavor NE 'dark') then begin; or flavor NE 'bias') then begin 
@@ -308,7 +307,7 @@ pro sosreduce, filename, indir=indir, outdir=outdir, designMode=designMode, $
    platetype = sxpar(hdr, 'PLATETYP', count=nhdr)
        if (nhdr GT 0) then begin
          platetype = strupcase(strtrim(platetype,2))
-         if (platetype NE platetype0) && (platetype NE platetype1) then begin
+         if TOTAL(platetype EQ platetypelist) EQ 0 then begin
             splog, 'Skipping ' + platetype + ' plate ', plateid,' exposure ', exposure
             flavor = 'unknown'
          endif

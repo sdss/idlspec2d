@@ -3,6 +3,7 @@ from boss_drp.utils.splog import splog
 from boss_drp.field import *
 from boss_drp import idlspec2d_dir
 from boss_drp.utils import retry
+from boss_drp.utils.targetflags_meta import hdr2ver, card2col
 from boss_drp.field.generations import generations
 import os.path as ptt
 from os import makedirs, rename
@@ -108,10 +109,8 @@ def read_spAll(specfull_dir, field, mjd):
             exit()
     spAll = Table(fits.getdata(spAll_file,1))
     spAll_hdr = fits.getheader(spAll_file,1)
-    try:
-        SDSSC2BV = fits.getheader(spAll_file,0)['SDSSC2BV']
-    except:
-        SDSSC2BV = ''
+
+    SDSSC2BV =  hdr2ver(spAll_hdr)
     return(spAll, spAll_hdr, SDSSC2BV)
 
 def read_spZall(sp1d_dir, field, mjd):
@@ -241,7 +240,10 @@ def spSpec_reformat(boss_spectro_redux, run2d, run1d, field, mjd,
         with fits.open(spSpecF) as spSpec:
             spSpec.verify('silentfix')
             spec = [spSpec[0]]#,spSpec[1]]
-            spec[0].header.set('SDSSC2BV', SDSSC2BV, 'SDSS5_TARGET_FLAG Carton to Bit Version')
+
+            for card, val in SDSSC2BV.items():
+                desc = f'{card2col(card)} Carton to Bit Version'
+                spec[0].header.set(card, val, desc)
             
             #Coadd Extension
             cols = []
@@ -273,7 +275,10 @@ def spSpec_reformat(boss_spectro_redux, run2d, run1d, field, mjd,
                 if 'TTYPE' in h:
                     card = set_description(spAll_targ_hdr.get(h), h, spAll_targ_hdr)
                     spec[-1].header.set(card[0],card[1],card[2])
-            spec[-1].header.set('SDSSC2BV', SDSSC2BV, 'SDSS5_TARGET_FLAG Carton to Bit Version', before='EXTNAME')
+
+            for card, val in SDSSC2BV.items():
+                desc = f'{card2col(card)} Carton to Bit Version'
+                spec[-1].header.set(card, val, desc, before='EXTNAME')
             spec[-1].add_checksum()
             
             #ZALL Extension
@@ -410,7 +415,9 @@ def build_title(spAll, catid, allsky=False, field=None):
         boss_target1 = spAll['BOSS_TARGET1']
         ANCILLARY_TARGET1 = spAll['ANCILLARY_TARGET1']
         targets= ' '.join(sdss_flagname('BOSS_TARGET1', boss_target1))+ ' '+ ' '.join(sdss_flagname('ANCILLARY_TARGET1', ANCILLARY_TARGET1))
-    elif ((survey.lower() in ['bhm-mwm', 'bhm', 'mwm', 'mwm-bhm','open\_fiber'])):
+    elif ((survey.lower() in ['bhm-mwm', 'bhm', 'mwm', 'mwm-bhm','open\_fiber',
+                              'rhythm','scope','trigger','hge']) 
+                              or (not plates and not legacy)):
         targ_title='Firstcarton'
         targets= spAll['FIRSTCARTON'].replace('_','\_')
     else:
@@ -474,7 +481,7 @@ def build_title(spAll, catid, allsky=False, field=None):
     return(ptitle)
     
 
-def make_thumbnail(src, dst, scale=0.08, jpg=False):
+def make_thumbnail(src, dst, scale=0.08, jpg=False, quality=85):
     """Create a thumbnail using PIL.Image.thumbnail(), verifying output size."""
     with Image.open(src) as im:
         if jpg:

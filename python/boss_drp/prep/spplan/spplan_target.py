@@ -5,19 +5,14 @@ from boss_drp.utils.splog import splog
 from boss_drp.utils import (match, load_env)
 from boss_drp.field import Field
 from boss_drp.utils import jdate
-
+from boss_drp.utils.targetflags_meta import get_TargetingFlags_meta
 try:
-    from sdssdb.peewee.sdss5db.targetdb import database
-    if not boss_drp.MOUNTAIN:
-        test = database.set_profile(boss_drp.database_profile)
-    from sdssdb.peewee.sdss5db.targetdb import CartonToTarget, Carton, Target
+    import sdssdb
+    from boss_drp.database import orm
     nodb=False
-except:
-    if load_env('DATABASE_PROFILE', default='pipelines').lower() in ['pipelines','operations']:
-        splog.log('ERROR: No SDSSDB access')
-        exit()
-    else:
-        splog.log('WARNING: No SDSSDB access')
+except ModuleNotFoundError:
+    sdssdb = None
+    orm = None
     nodb=True
 from sdss_semaphore.targeting import TargetingFlags
 
@@ -64,7 +59,7 @@ def clean_nones(array):
     return(array)
 
 def read_SPALL(topdir, run2d, cartons=None, catalogids=None, program=None,
-                use_catid=False, use_firstcarton=False, usedb=False):
+                use_catid=False, use_firstcarton=False, usedb=False, generation='sdss-v'):
     """
     Read in spall file and filter to only preserve targets matching criteria
     """
@@ -85,6 +80,7 @@ def read_SPALL(topdir, run2d, cartons=None, catalogids=None, program=None,
     cartons = clean_nones(cartons)
     catalogids = clean_nones(catalogids)
 
+    _, _, sem_opts = get_TargetingFlags_meta(survey = generation)
 
     if program is not None:
         selected = Table()
@@ -102,6 +98,10 @@ def read_SPALL(topdir, run2d, cartons=None, catalogids=None, program=None,
                 splog.info('Reverting to useDB = False')
                 usedb = False
             if usedb:
+                orm.targetdb.database.set_profile(boss_drp.database_profile)
+                CartonToTarget = orm.targetdb.CartonToTarget
+                Target = orm.targetdb.Target
+                Carton = orm.targetdb.Carton
                 selected = Table()
                 catids = []
                 for carton in tqdm(cartons,desc='Carton',position=1, leave=False, disable=True):
@@ -116,7 +116,7 @@ def read_SPALL(topdir, run2d, cartons=None, catalogids=None, program=None,
                 sel = selected.copy()
             else:
                 check_cartons = []
-                flags = TargetingFlags(sel['SDSS5_TARGET_FLAGS'].data)
+                flags = TargetingFlags(sel['SDSS5_TARGET_FLAGS'].data, **sem_opts)
                 for carton in cartons:
                     idx = np.where(match(flags.all_carton_names,carton))[0]
                     check_cartons.extend(np.asarray(flags.all_carton_names)[idx].tolist())
@@ -139,26 +139,37 @@ def read_SPALL(topdir, run2d, cartons=None, catalogids=None, program=None,
     return(selected)
 
 
-def mjd_filter(spAll, mjd=None, mjdstart=None, mjdend=None):
+def mjd_filter(spAll, mjd=None, mjdrange = None):
     """
-    Filters spAll time to the mjds and/or mjd range probvided
+    Filters spAll lines to the mjds and/or mjd range probvided
     """
     selected=Table()
     mjd = clean_nones(mjd)
-    mjdstart = clean_nones(mjdstart)
-    mjdend = clean_nones(mjdend)
-    
-    if mjd is not None or mjdstart is not None or mjdend is not None:
+    if mjdrange == [None, None]:
+        mjdrange = None
+    if mjd is not None or mjdrange is not None:
         splog.log('Filtering MJDs')
 
     if mjd is not None:
         for mj in mjd:
             selected = vstack([selected, spAll[np.where(spAll['MJD'] == int(mj))[0]]])
         spAll=selected.copy()
-    if mjdstart is not None:
-        spAll=spAll[np.where(spAll['MJD'] >= int(mjdstart))[0]]
-    if mjdend is not None:
-        spAll=spAll[np.where(spAll['MJD'] <= int(mjdend))[0]]
+
+    if mjd is not None: 
+        if isinstance(mjd, (list,tuple,np.ndarray)):
+            spAll = spAll[np.where(np.isin(spAll['mjd'].data, [int(m) for m in mjd]))[0]]
+        else:
+            spAll = spAll[np.where(spAll['mjd'].data == int(mjd))[0]]
+    if mjdrange is not None:
+        if not isinstance(mjdrange[0], (list,tuple)):
+            mjdrange = [mjdrange]
+        else:
+            mask = np.zeros(len(spAll), dtype=bool)
+        for lo, hi in mjdrange:
+            mask |= (spAll["mjd"] >= lo) & (spAll["mjd"] <= hi)
+        spAll = spAll[mask]
+
+
     return(spAll)
 
 import numpy as np
@@ -282,158 +293,6 @@ def build_plan_numpy(spAll, use_catid=False, coadd_mjdstart=None):
     plan = mod_epoch(plan)
     return plan
 
-
-def build_plan(spAll, use_catid=False, coadd_mjdstart=None):
-    """
-    Faster version of build_plan:
-      - filters once
-      - groups once
-      - appends to Python lists
-      - pads variable-length columns once at the end
-      - avoids repeated vstack calls
-    """
-    plan = Table()
-    splog.log("Building spplan_target")
-
-    cid_col = "CATALOGID" if use_catid else "SDSS_ID"
-
-    # Filter once
-    cid = np.asarray(spAll[cid_col])
-    keep = cid != -999
-    sp = spAll[keep]
-
-    # Only keep catalog-id columns that actually exist
-    catid_cols = [c for c in sp.colnames if c.startswith("CATALOGID")]
-
-    targid_list = []
-    fmjd_list = []
-    fields_list = []
-    mjd_list = []
-    catalogid_list = []
-    epoch_list = []
-
-    # Group once
-    sp.sort([cid_col, "MJD"])
-    grouped = sp.group_by(cid_col)
-
-    for group in tqdm(grouped.groups, desc=f"Building {cid_col} Plan", position=2, disable=False):
-        catid = group[cid_col][0]
-        mjds = np.asarray(group["MJD"])
-        epoch = np.max(mjds)
-
-        if coadd_mjdstart is not None and epoch < int(coadd_mjdstart):
-            splog.log(f"Skipping {catid} (EPOCH_COMBINE={epoch} < {coadd_mjdstart})")
-            continue
-
-        fmjds = np.asarray(group["FMJD"], dtype=object)
-        fields = np.asarray(group["FIELD"])
-
-        catids = []
-        for cc in catid_cols:
-            catids.extend(np.asarray(group[cc]).tolist())
-        catids = [x for x in np.unique(catids).tolist() if x is not None]
-
-        targid_list.append(catid)
-        fmjd_list.append(fmjds)
-        fields_list.append(fields)
-        mjd_list.append(mjds)
-        catalogid_list.append(catids)
-        epoch_list.append(epoch)
-
-    if not targid_list:
-        splog.info("No Valid TARGETS")
-        return None
-
-    plan = Table(
-        {
-            "TARGID": targid_list,
-            "FMJD_LIST": fmjd_list,
-            "FIELDS_LIST": fields_list,
-            "MJD_LIST": mjd_list,
-            "CATALOGID_LIST": catalogid_list,
-            "EPOCH_COMBINE": epoch_list,
-        }
-    )
-
-    # Pad variable-length columns once, here.
-    # Adjust these fill values/dtypes to match your existing globals.
-    for col in ["FMJD_LIST", "FIELDS_LIST", "MJD_LIST", "CATALOGID_LIST"]:
-        # Skip if this column is already scalar-like
-        if len(np.asarray(plan[col]).shape) == 1 and not isinstance(plan[col][0], (list, np.ndarray)):
-            continue
-
-        if col == "FMJD_LIST":
-            fill = plan_fill[col]
-            dtype = plan_dtyp[col]
-        elif col == "FIELDS_LIST":
-            fill = plan_fill[col]
-            dtype = plan_dtyp[col]
-        elif col == "MJD_LIST":
-            fill = plan_fill[col]
-            dtype = plan_dtyp[col]
-        elif col == "CATALOGID_LIST":
-            fill = plan_fill[col]
-            dtype = plan_dtyp[col]
-
-        plan[col] = _pad_variable_length_column(plan[col], fill, dtype)
-
-    plan["FMJD_LIST"] = plan["FMJD_LIST"].astype(str)
-    plan = mod_epoch(plan)
-    return plan
-
-# def build_plan(spAll, use_catid=False, coadd_mjdstart = None):
-#     """
-#     Buld plan file from filtered spAll file
-#     """
-#     plan = Table()
-#     splog.log('Building spplan_target')
-#     cid_col = 'CATALOGID' if use_catid is True else 'SDSS_ID'
-#     catalogids = np.asarray(spAll[cid_col])
-#     catalogids = catalogids[np.where(catalogids != -999)[0]]
-#     catalogids = np.unique(catalogids)
-#     catid_cols = (np.asarray(spAll.colnames))[np.where(match(spAll.colnames, 'CATALOGID*'))[0]]
-#     for catid in tqdm(catalogids, desc=f'Building {cid_col} Plan', position=2, disable=False):
-#         idx    = np.where(spAll[cid_col] == catid)[0]
-#         fmjds  = np.asarray(spAll[idx]['FMJD'].data).astype(object)
-#         mjds   = spAll[idx]['MJD'].data
-#         fields = spAll[idx]['FIELD'].data
-#         epoch  = np.max(mjds)
-#         catids = []
-#         for cc in catid_cols:
-#             catids.extend((spAll[idx][cc].data).tolist())
-#         if coadd_mjdstart is not None:
-#             if epoch < int(coadd_mjdstart):
-#                 splog.log(f'Skipping {catid} (EPOCH_COMBINE={epoch} < {coadd_mjdstart})')
-#                 continue
-#         catids = list(set(catids))
-#         catids = [i for i in catids if i is not None]
-
-#         new = Table({'TARGID':[catid],'FMJD_LIST':[fmjds],
-#                      'FIELDS_LIST':[fields], 'MJD_LIST':[mjds],
-#                      'CATALOGID_LIST':[catids],'EPOCH_COMBINE':[epoch]})
-
-#         if len(plan) > 0:
-#             for col in new.colnames:
-#                 if len(new[col].shape) == 1:
-#                     continue
-#                 if new[col].shape[1] > plan[col].shape[1]:
-#                     pad = np.full([plan[col].shape[0], new[col].shape[1] - plan[col].shape[1]], plan_fill[col], dtype=plan_dtyp[col])
-#                     plan[col] = np.hstack([plan[col], pad])
-#                 if new[col].shape[1] < plan[col].shape[1]:
-#                     pad = np.full([new[col].shape[0], plan[col].shape[1] - new[col].shape[1]], plan_fill[col], dtype=plan_dtyp[col])
-#                     new[col] = np.hstack([new[col], pad])
-        
-#         plan = vstack([plan,new])
-        
-#         #if len(plan)> 400: break
-#     if len(plan) == 0:
-#         splog.info('No Valid TARGETS')
-#         plan = None
-#     else:
-#         plan['FMJD_LIST']=plan['FMJD_LIST'].astype(str)
-#         plan = mod_epoch(plan)
-#     return(plan)
-
 def mod_epoch(plan):
     epochs = np.sort(np.unique(plan['EPOCH_COMBINE'].data))
     EPOCH_COMBINE = plan['EPOCH_COMBINE']
@@ -489,9 +348,9 @@ def write_plan(name, plan, topdir, run2d, run1d, mjd_start, mjd_end, coadd_mjdst
     return
 
 def CustomCoadd(name, topdir, run2d, run1d, cartons=None, catalogids=None, obs=None,
-                clobber=False, logfile=False, mjd=None, mjdstart=None, mjdend=None,
+                clobber=False, logfile=False, mjd=None, mjdrange = None, 
                 program=None, rerun1d=False, use_catid=False, use_firstcarton=False,
-                coadd_mjdstart = None,usedb=False):
+                coadd_mjdstart = None,usedb=False, generation = 'sdss-v'):
     """
     Run a CustomCoadd Schema
     """
@@ -505,15 +364,38 @@ def CustomCoadd(name, topdir, run2d, run1d, cartons=None, catalogids=None, obs=N
     spAll = read_SPALL(topdir, run2d, cartons=cartons, catalogids=catalogids,
                         program=program, use_catid=use_catid,
                         use_firstcarton = use_firstcarton,
-                        usedb = usedb)
-    spAll = mjd_filter(spAll, mjd=mjd, mjdstart=mjdstart, mjdend=mjdend)
+                        usedb = usedb, generation=generation)
+    spAll = mjd_filter(spAll, mjd=mjd, mjdrange=mjdrange)
     spAll = zwarn_filter(spAll)
     if obs is not None:
         spAll = obs_filter(spAll, obs)
     if len(spAll) == 0:
         splog.log(f'No Targets matching {name}')
         return
-    
+
+
+    mjdstart = None
+    mjdend = None
+    if mjdrange is not None:
+        if isinstance(mjdrange[0], (list,tuple)):
+            for mjdr in mjdrange:
+                if (mjdr[0] is not None) and (mjdstart is None):
+                    mjdstart = mjdr[0]
+                elif (mjdr[0] is not None):
+                    if mjdstart > mjdr[0]:
+                        mjdstart = mjdr[0]
+                elif mjdr[0] is None:
+                    mjdstart = None
+                if (mjdr[1] is not None) and (mjdend is None):
+                    mjdend = mjdr[1]
+                elif (mjdr[1] is not None):
+                    if mjdend < mjdr[1]:
+                        mjdend = mjdr[1]
+                elif mjdr[1] is None:
+                    mjdend = None
+        else:
+            mjdstart, mjdend = mjdrange
+
     if mjdstart is None:
         mjdstart = np.min(spAll['MJD'].data)
     if mjdend is None:
@@ -549,9 +431,6 @@ def get_key(fp):
 
 
 def batch():
-    # topdir, run2d, run1d, DR = False, clobber=False,logfile=None, coaddfile=None,
-    #     name=None, use_catid=False, use_firstcarton=False, coadd_mjdstart = None, obs=None,
-    #     usedb=False):
     """
     Batch Build all Schema provided by the coaddfile
     """
@@ -572,7 +451,17 @@ def batch():
     if coaddfile is None:
         coaddfile = ptt.join(topdir,run2d,'fields','SDSSV_BHM_COADDS.par')
 
+    if orm is not None:
+        if 'sdssv' in coaddfile.lower():
+            orm.swap(release='sdss5')
+        elif 'sdss6' in coaddfile.lower():
+            orm.swap(release='sdss6')
+        else:
+            usedb = False
+    else:
+        usedb = False
     COADDS = yanny.read_table_yanny(coaddfile, 'SCHEMA')
+    generation = COADDS.meta.get('SDSS_GEN','SDSS-V').lower()
     COADDS.convert_bytestring_to_unicode()
 
     COADDS = COADDS[np.where(COADDS['ACTIVE'] == 1)[0]]
@@ -593,20 +482,20 @@ def batch():
         COADDS = COADDS[np.where(match(COADDS['NAME'].data, name))[0]]
         for coadd in COADDS:
             run1Schema(Table(coadd), topdir, run2d, run1d, DR=coadd['DR'], obs=obs,
-                       clobber=clobber, logfile=logfile, use_catid=bool(coadd['USE_CATID']),
-                       use_firstcarton=bool(coadd['USE_FIRSTCARTON']),
-                       coadd_mjdstart = coadd_mjdstart, usedb=usedb)
+                       clobber=clobber, logfile=logfile, #use_catid=bool(coadd['USE_CATID']),
+                       #use_firstcarton=bool(coadd['USE_FIRSTCARTON']),
+                       coadd_mjdstart = coadd_mjdstart, usedb=usedb, generation = generation)
     else:
         run1Schema(COADDS, topdir, run2d, run1d, DR=DR, clobber=clobber,
-                   logfile=logfile, use_catid=use_catid, obs=obs,
-                   use_firstcarton=use_firstcarton, coadd_mjdstart = coadd_mjdstart,
-                   usedb=usedb)
+                   logfile=logfile, _use_catid=use_catid, obs=obs,
+                   _use_firstcarton=use_firstcarton, coadd_mjdstart = coadd_mjdstart,
+                   usedb=usedb, generation = generation)
     return
     
     
 def run1Schema(COADDS, topdir, run2d, run1d, DR=False, clobber=False, logfile=None,
-              dronly = False, use_catid=False, use_firstcarton=False, obs=None,
-              coadd_mjdstart = None, usedb=False):
+              _use_catid=False, _use_firstcarton=None, obs=None,
+              coadd_mjdstart = None, usedb=False, generation = 'sdss-v'):
     """
     Run all Schema provided by the coaddfile
     """
@@ -616,11 +505,19 @@ def run1Schema(COADDS, topdir, run2d, run1d, DR=False, clobber=False, logfile=No
             name = coadd['NAME']
             if obs is not None:
                 name = name+'_'+obs
+            if _use_firstcarton is None:
+                use_firstcarton = bool(coadd['USE_FIRSTCARTON'])
+            else:
+                use_firstcarton = _use_firstcarton
+            if _use_catid is None:
+                use_catid = bool(coadd['USE_CATID'])
+            else:
+                use_catid = _use_catid
             CustomCoadd(name, topdir, run2d, run1d, cartons=coadd['CARTON'],
                         catalogids=coadd['SDSS_ID'], logfile=logfile, mjd=None,
-                        mjdstart=None, mjdend=None, clobber=clobber, obs=obs,
-                        rerun1d=coadd['RERUN1D'], use_catid=bool(coadd['USE_CATID']),
-                        use_firstcarton=bool(coadd['USE_FIRSTCARTON']),
+                        mjdrange=None, clobber=clobber, obs=obs,
+                        rerun1d=coadd['RERUN1D'], use_catid=use_catid,
+                        use_firstcarton=use_firstcarton, generation=generation,
                         coadd_mjdstart = coadd_mjdstart, usedb=usedb)
     COADDS = COADDS[np.where(COADDS['DR'] == 0)[0]]
     if len(COADDS) == 0:
@@ -632,6 +529,14 @@ def run1Schema(COADDS, topdir, run2d, run1d, DR=False, clobber=False, logfile=No
         afc = Field(topdir, run2d, '*')
         name = coadd['NAME']
         fc = Field(topdir, run2d, name, custom = True, custom_name=name)
+        if _use_firstcarton is None:
+            use_firstcarton = bool(coadd['USE_FIRSTCARTON'])
+        else:
+            use_firstcarton = _use_firstcarton
+        if _use_catid is None:
+            use_catid = bool(coadd['USE_CATID'])
+        else:
+            use_catid = _use_catid
         if clean_nones(clean_nones(coadd['MJD'].data)) is None:
             if obs is not None:
                 name = name+'_'+obs
@@ -649,11 +554,12 @@ def run1Schema(COADDS, topdir, run2d, run1d, DR=False, clobber=False, logfile=No
                 mjds = [int(ptt.basename(x).split('-')[-1].split('.')[0]) for x in frun2ds]
                 mjdstart = max(mjds)+1
                 mjdend = mjdstart+coadd['CADENCE']
+            mjdrange = [mjdstart, mjdend]
             if  jdate.astype(int) > mjdend:
                 CustomCoadd(name, topdir, run2d, run1d, cartons=coadd['CARTON'], catalogids=coadd['CATID'],
-                            logfile=logfile, mjd=None, mjdstart=mjdstart, mjdend=mjdend, clobber=clobber,
-                            rerun1d=coadd['RERUN1D'], use_catid=bool(coadd['USE_CATID']), obs=obs,
-                            use_firstcarton=bool(coadd['USE_FIRSTCARTON']),
+                            logfile=logfile, mjd=None, mjdrange = mjdrange, clobber=clobber,
+                            rerun1d=coadd['RERUN1D'], use_catid=use_catid, obs=obs,
+                            use_firstcarton=use_firstcarton, generation=generation,
                             coadd_mjdstart = coadd_mjdstart, usedb=usedb)
         else:
             name = coadd['NAME']
@@ -672,9 +578,9 @@ def run1Schema(COADDS, topdir, run2d, run1d, DR=False, clobber=False, logfile=No
             if len(mjds) > 0:
                 if max(mjds) > jdate.astype(int): continue
             CustomCoadd(name, topdir, run2d, run1d, cartons=coadd['CARTON'], catalogids=coadd['CATID'],
-                        logfile=logfile, mjd=coadd['MJD'], mjdstart=None, mjdend=None, clobber=clobber,
-                        rerun1d=coadd['RERUN1D'], use_catid=bool(coadd['USE_CATID']), obs=obs,
-                        use_firstcarton=bool(coadd['USE_FIRSTCARTON']),
+                        logfile=logfile, mjd=coadd['MJD'], mjdrange=None, clobber=clobber,
+                        rerun1d=coadd['RERUN1D'], use_catid=use_catid, obs=obs,
+                        use_firstcarton=use_firstcarton, generation=generation,
                         coadd_mjdstart = coadd_mjdstart, usedb=usedb)
     return
         

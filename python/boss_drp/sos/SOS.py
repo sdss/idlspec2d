@@ -511,11 +511,11 @@ def processNewBOSSFiles(worker, files):
         if 'PLATETYP' in hdr:
             platetype = hdr['PLATETYP'].upper()
         else:
-            platetype = 'BHM&MWM'
+            platetype = 'FPS'
 
         #- always process bias and darks, regardless of PLATETYP
         #- for other exposure types, only process BOSS and EBOSS exposures
-        if flavor in ('bias', 'dark') or platetype in ('BHM', 'BHM&MWM'):
+        if flavor in ('bias', 'dark') or platetype in ('BHM', 'BHM&MWM', 'FPS'):
             if flavor.lower() == 'science':
                 start_time = time.time()
                 splog.info(f'Starting Science {os.path.basename(file)}')

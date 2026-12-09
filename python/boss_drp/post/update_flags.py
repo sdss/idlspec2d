@@ -1,23 +1,31 @@
 #!/usr/bin/env python3
 from boss_drp import MOUNTAIN, database_profile
 from boss_drp.prep.readfibermaps.db_tools import get_targetflags
-from boss_drp.utils import load_env
+from boss_drp.database import orm
+from boss_drp.utils import load_env, get_dm
 from boss_drp.utils.splog import splog
 from boss_drp.summary import summary_names, Summary_names
+from boss_drp.utils.targetflags_meta import get_TargetingFlags_meta
+
+# Replace the default tqdm with a term/fileIO smart version
+import boss_drp.utils.parquet.stream
+from boss_drp.utils.tqdm import progress 
+boss_drp.utils.parquet.stream.tqdm = progress
+
 from boss_drp.utils.parquet.write import write_parquet
 from boss_drp.utils.parquet.stream import stream_writer
 from boss_drp.utils.parquet.schema import Schema
 spAll_schema = Schema()
 spLite_schema = Schema()
 
-
+import re
 import os
 
 try:
-    from sdssdb.peewee.sdss5db.targetdb import database
+    #from sdssdb.peewee.sdss5db.targetdb import database
+    database = orm.targetdb.database
     if not MOUNTAIN:
         test = database.set_profile(database_profile)
-    # from sdssdb.peewee.sdss5db.targetdb import CartonToTarget, Carton, Version, Mapper, Target
     nodb=False
 except:
     if load_env('DATABASE_PROFILE', default='pipelines').lower() in ['pipelines','operations']:
@@ -45,73 +53,89 @@ from pathlib import Path
 
 
 def get_Targeting_file(run2d, boss_spectro_redux=getenv('BOSS_SPECTRO_REDUX')):
-    sn = summary_names.clone(epoch=False,allsky=False,custom=None)
+    sn = summary_names.clone(epoch=False,allsky=False,custom='allepoch')
     return str(Path(sn.spAllfile).parent / f'spTargeting-{run2d}.parquet')
 
 
 class TargetFlagsUpdater:
-    def __init__(self, search_parquet=None, search_table=None,
-                 key="SDSS_ID", flag_col="SDSS5_TARGET_FLAGS", meta_col="SDSSC2BV"):
+    def __init__(
+        self,
+        search_parquet=None,
+        search_table=None,
+        *,
+        key="SDSS_ID",
+        flag_cols=("SDSS5_TARGET_FLAGS",),
+        meta_cols=None,
+    ):
         self.key = key
-        self.flag_col = flag_col
-        self.meta_col = meta_col
-        self.sdssc2bv = None
+        self.flag_cols = tuple(flag_cols)
+        self.meta_cols = meta_cols or {
+            col: "SDSSC2BV" for col in self.flag_cols
+        }
 
         if search_parquet is not None:
-            ids, flags, self.sdssc2bv = self._load_from_parquet(search_parquet)
-
+            ids, flags, self.metadata = self._load_from_parquet(search_parquet)
         elif search_table is not None:
-            ids, flags, self.sdssc2bv = self._load_from_table(search_table)
-
+            ids, flags, self.metadata = self._load_from_table(search_table)
         else:
             raise ValueError("Provide either search_parquet or search_table")
 
-        # Sort once so lookup can use searchsorted
         order = np.argsort(ids)
         self.ids = np.asarray(ids)[order]
-        self.flags = np.asarray(flags, dtype=np.uint8)[order]
 
-        if self.flags.ndim == 1:
-            self.flags = self.flags[:, None]
+        self.flags = {}
+        for col, values in flags.items():
+            values = np.asarray(values, dtype=np.uint8)[order]
+            self.flags[col] = values[:, None] if values.ndim == 1 else values
 
     def _load_from_parquet(self, path):
-        # Read only the needed columns
-        t = pq.read_table(path, columns=[self.key, self.flag_col])
+        table = pq.read_table(path, columns=[self.key, *self.flag_cols])
+        ids = table[self.key].to_numpy(zero_copy_only=False)
 
-        ids = t[self.key].to_numpy(zero_copy_only=False)
+        flags = {
+            col: np.asarray(table[col].to_pylist(), dtype=np.uint8)
+            for col in self.flag_cols
+        }
 
-        # Works for list / fixed_size_list columns
-        flags = np.asarray(t[self.flag_col].to_pylist(), dtype=np.uint8)
+        file_metadata = pq.ParquetFile(path).metadata.metadata or {}
+        metadata = {
+            meta_col: file_metadata[meta_col.encode()].decode()
+            for meta_col in set(self.meta_cols.values())
+            if meta_col.encode() in file_metadata
+        }
+        return ids, flags, metadata
 
-        # Read metadata if present
-        sdssc2bv = None
-        pf = pq.ParquetFile(path)
-        md = pf.metadata.metadata if pf.metadata is not None else None
-        if md is not None and self.meta_col.encode() in md:
-            sdssc2bv = md[self.meta_col.encode()].decode()
-
-        return ids, flags, sdssc2bv
 
     def _load_from_table(self, table):
         if isinstance(table, Table):
             ids = np.asarray(table[self.key])
-            col = table[self.flag_col]
-            data = col.data if hasattr(col, "data") else col
-            if np.ma.isMaskedArray(data):
-                flags = np.asarray(np.ma.filled(data, 0), dtype=np.uint8)
-            else:
-                flags = np.asarray(data, dtype=np.uint8)
-            sdssc2bv = table.meta.get(self.meta_col, None)
+            flags = {}
+            for col in self.flag_cols:
+                data = table[col].data if hasattr(table[col], "data") else table[col]
+                flags[col] = np.asarray(
+                    np.ma.filled(data, 0) if np.ma.isMaskedArray(data) else data,
+                    dtype=np.uint8,
+                )
+            metadata = {
+                meta_col: table.meta.get(meta_col)
+                for meta_col in set(self.meta_cols.values())
+            }
 
         elif isinstance(table, pd.DataFrame):
             ids = table[self.key].to_numpy()
-            flags = np.asarray(table[self.flag_col].to_list(), dtype=np.uint8)
-            sdssc2bv = table.attrs.get(self.meta_col, None)
+            flags = {
+                col: np.asarray(table[col].to_list(), dtype=np.uint8)
+                for col in self.flag_cols
+            }
+            metadata = {
+                meta_col: table.attrs.get(meta_col)
+                for meta_col in set(self.meta_cols.values())
+            }
 
         else:
             raise TypeError(f"Unsupported type for search_table: {type(table)}")
 
-        return ids, flags, sdssc2bv
+        return ids, flags, metadata
 
     def _match_ids(self, ids):
         idx = np.searchsorted(self.ids, ids)
@@ -123,73 +147,153 @@ class TargetFlagsUpdater:
 
         return idx, valid & matched
 
-    def _set_ids(self, ids, updated):
+    def _set_ids(self, ids, updated, flag_col):
         idx, valid = self._match_ids(ids)
 
         for out_i, src_i in zip(np.flatnonzero(valid), idx[valid]):
-            updated[out_i] = self.flags[src_i].tolist()   
-        return updated     
+            updated[out_i] = self.flags[flag_col][src_i].tolist()
 
-    def set(self, arr):#, nrows):
+        return updated
+
+    def set(self, arr):
+        """Replace every configured target-flag column for matching SDSS_IDs."""
+
         # dict batch from stream_writer
         if isinstance(arr, dict):
             ids = np.asarray(arr[self.key])
-            current = arr[self.flag_col]
 
-            # Convert current values to a mutable Python list-of-lists
-            if hasattr(current, "tolist"):
-                updated = current.tolist()
-            else:
-                updated = list(current)
+            for flag_col in self.flag_cols:
+                if flag_col not in arr:
+                    continue
 
-            updated = self._set_ids(ids, updated)
+                current = arr[flag_col]
+                updated = current.tolist() if hasattr(current, "tolist") else list(current)
 
-            arr[self.flag_col] = updated
+                arr[flag_col] = self._set_ids(ids, updated, flag_col)
+
             return arr
 
         # Arrow Table / RecordBatch-like input
         if hasattr(arr, "column_names") and self.key in arr.column_names:
             ids = np.asarray(arr[self.key])
-            current = arr[self.flag_col]
 
-            updated = current.to_pylist() if hasattr(current, "to_pylist") else list(current)
+            for flag_col in self.flag_cols:
+                if flag_col not in arr.column_names:
+                    continue
 
-            updated = self._set_ids(ids, updated)
+                current = arr[flag_col]
+                updated = (
+                    current.to_pylist()
+                    if hasattr(current, "to_pylist")
+                    else list(current)
+                )
+                updated = self._set_ids(ids, updated, flag_col)
 
-            # Replace existing column while preserving the original Arrow schema/type
-            col_idx = arr.schema.get_field_index(self.flag_col)
-            arr = arr.set_column(
-                col_idx,
-                self.flag_col,
-                pa.array(updated, type=arr.schema.field(self.flag_col).type)
-            )
+                col_idx = arr.schema.get_field_index(flag_col)
+                arr = arr.set_column(
+                    col_idx,
+                    flag_col,
+                    pa.array(
+                        updated,
+                        type=arr.schema.field(flag_col).type,
+                    ),
+                )
 
             return arr
 
         # NumPy structured array / recarray
         if hasattr(arr, "dtype") and arr.dtype.names and self.key in arr.dtype.names:
             ids = np.asarray(arr[self.key])
-            current = np.asarray(arr[self.flag_col])
-            updated = current.tolist()
 
-            updated = self._set_ids(ids, updated)
+            for flag_col in self.flag_cols:
+                if flag_col not in arr.dtype.names:
+                    continue
 
-            arr[self.flag_col] = np.asarray(updated, dtype=current.dtype)
+                current = np.asarray(arr[flag_col])
+                updated = self._set_ids(ids, current.tolist(), flag_col)
+
+                arr[flag_col] = np.asarray(updated, dtype=current.dtype)
+
             return arr
 
         raise TypeError(f"Unsupported input type for arr: {type(arr)}")
     
     def modify(self, table):
-        if self.sdssc2bv is not None:
-            meta = dict(table.schema.metadata or {})
-            meta[self.meta_col.encode()] = str(self.sdssc2bv).encode()
-            table = table.replace_schema_metadata(meta)
+        """Add the source targeting metadata to an Arrow table, if needed."""
+        metadata = dict(table.schema.metadata or {})
+        metadata.update({
+            key.encode(): str(value).encode()
+            for key, value in self.metadata.items()
+            if value is not None
+        })
+        if metadata != table.schema.metadata:
+            table = table.replace_schema_metadata(metadata)
         return table
 
+    @property
+    def versions(self):
+        """Return the version metadata name and value for each flag column."""
+        return {
+            flag_col: {
+                "name": meta_col,
+                "value": self.metadata.get(meta_col),
+            }
+            for flag_col, meta_col in self.meta_cols.items()
+        }
+
+    @property
+    def version_metadata(self):
+        """Return a dictionary of unique version metadata names and values."""
+        return {
+            meta_col: self.metadata.get(meta_col)
+            for meta_col in dict.fromkeys(self.meta_cols.values())
+        }
+
+
 def update_Targeting_flags(run2d, boss_spectro_redux, schema = None, clobber=False, build_only=False,
-                           nobackup=False, release='sdsswork', no_remote=False, V_TARG='*'):
+                           nobackup=False, release='sdsswork', no_remote=False, V_TARG='*', 
+                           generation=None, flag_cols=None):
+
+    #vername = 'SDSSC2BV'
 
     summary_names.set(boss_spectro_redux,run2d)
+    summary_names.datamodel = get_dm(str(Path(summary_names.datamodel).name),
+                                     generation=generation)
+
+    epochs={'daily':{},
+            'epoch':dict(epoch = True),
+            'allepoch':dict(custom='allepoch',allsky=True)
+            }
+
+    # ``get_targetflags`` accepts one output column per call.  Supply an
+    # explicit list to update more than the generation-default column.
+    if flag_cols is None and generation is None:
+        flag_cols = []
+        for epoch in epochs.keys():
+            summ = Summary_names()
+            summ.set(boss_spectro_redux, run2d, **epochs[epoch])
+
+            spAll_schema.yanny_file = summary_names.datamodel
+            spAll_schema.datamodel_arrow_schema('EXT1')
+            spAll_schema.datamodel_header_metadata('HDR0')
+
+            spLite_schema.yanny_file = summary_names.datamodel
+            spLite_schema.datamodel_arrow_schema('EXTLITE')
+            spLite_schema.datamodel_header_metadata('HDR0')
+            flag_cols.extend([name for name in spAll_schema.column_meta.keys() if re.fullmatch(r'.*_TARGET_FLAGS', name)])
+            flag_cols.extend([name for name in spLite_schema.column_meta.keys() if re.fullmatch(r'.*_TARGET_FLAGS', name)])
+        flag_cols = list(set(flag_cols))
+    elif flag_cols is None:
+        flag_cols = [f'{generation.upper()}_TARGET_FLAGS']
+    elif isinstance(flag_cols, str):
+        flag_cols = [flag_cols]
+    else:
+        flag_cols = list(flag_cols)
+
+
+    if not flag_cols:
+        raise ValueError('flag_cols must contain at least one flag column')
+
     spall_file = summary_names.spAllfile_parquet
     Targeting_file = get_Targeting_file(run2d, boss_spectro_redux=boss_spectro_redux)
     if not ptt.exists(Targeting_file):
@@ -213,19 +317,31 @@ def update_Targeting_flags(run2d, boss_spectro_redux, schema = None, clobber=Fal
         sdssids = pc.unique(pc.filter(sdssids, mask)).to_numpy()
         splog.info(f'Number Unique SDSS_IDs: {len(sdssids)}')
         search_table = Table([sdssids], names = ['SDSS_ID'])
-        search_table, _junk= get_targetflags(search_table, None, db = (not nodb), quiet=True,
-                                             release=release, no_remote=no_remote, V_TARG=V_TARG)
-        for col in ['SDSS5_TARGET_FLAGS','SDSSC2BV']:
-            search_table[col].fill_value = 0
-            
-            try:
-                data = search_table[col].data.filled()
-            except:
-                data = search_table[col].data
-            search_table[col] = data.astype('uint8')
+        vers = {}
+        for flag_col in flag_cols:
+            search_table, _junk, vername = get_targetflags(
+                search_table, None,
+                db=(not nodb), quiet=True,
+                release=release, no_remote=no_remote, V_TARG=V_TARG,
+                column=flag_col, #vername=vername,
+            )
 
-        # search_table = getAltCatids(search_table, db = (not nodb), 
-        #                             release=release, no_remote=no_remote, V_TARG=V_TARG)
+            search_table[flag_col].fill_value = 0
+            try:
+                data = search_table[flag_col].data.filled()
+            except AttributeError:
+                data = search_table[flag_col].data
+            search_table[flag_col] = data.astype('uint8')
+
+            # get_targetflags creates/updates this shared version column on each
+            # call; normalise it once after all of the flag columns are present.
+            search_table[vername].fill_value = 0
+            try:
+                data = search_table[vername].data.filled()
+            except AttributeError:
+                data = search_table[vername].data
+            search_table[vername] = data.astype('uint8')
+            vers[flag_col] = vername
 
         meta = {'Date':time.ctime(),'RUN2D':run2d}
         splog.info(f'Writing {Targeting_file}')
@@ -238,14 +354,22 @@ def update_Targeting_flags(run2d, boss_spectro_redux, schema = None, clobber=Fal
         if ptt.exists(Targeting_file):
             splog.info('Reading: '+Targeting_file)
             search_table = pd.read_parquet(Targeting_file)
-
+            vers = {}
+            for col in flag_cols:
+                _, _, opts_ = get_TargetingFlags_meta(col.split('_')[0])
+                vers[col] = opts_['VER_NAME']
         else:
             raise Exception(Targeting_file+' is missing')
 
-
+        
     if build_only:
         exit()
-    updater = TargetFlagsUpdater(search_table=search_table)
+    updater = TargetFlagsUpdater(
+        search_table=search_table,
+        flag_cols=flag_cols,
+        meta_cols= vers,
+        #{flag_col: vername for flag_col in flag_cols},
+    )
 
     epochs={'daily':{},
             'epoch':dict(epoch = True),
@@ -288,7 +412,11 @@ def update_Targeting_flags(run2d, boss_spectro_redux, schema = None, clobber=Fal
                 if temp_parquet.resolve() == Path(ff).resolve():
                     temp_parquet = temp_parquet.with_suffix(".temp.parquet")
 
-                meta = {'SDSSC2BV':updater.sdssc2bv, 'Date':time.ctime(),'RUN2D':run2d}
+                meta = {
+                    **updater.metadata,
+                    'Date': time.ctime(),
+                    'RUN2D': run2d,
+                }
 
                 stream_writer(dataset, None, temp_parquet, ff,
                             schema, updater.set, hdr=meta,

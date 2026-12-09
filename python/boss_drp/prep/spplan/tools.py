@@ -27,7 +27,7 @@ except:
 
 SDSSCOREVersion = getenv('SDSSCORE_VER', default= '')
 obsTrace_mjdstart = {'LCO':60187, 'APO':59560}
-plateflavors = ['BHM', 'BHM&MWM', 'EBOSS', 'BOSS']
+plateflavors = ['BHM', 'BHM&MWM', 'EBOSS', 'BOSS', 'FPS']
 
 def check_transfer(OBS,mj):
     """ Check if the Observatory to Utah Transfer is complete """
@@ -478,7 +478,7 @@ def build_exps(i, mj, mjdlist, OBS, rawdata_dir, ftype, spplan_Trace=False, no_r
                 fieldid = getcard(hdr,'FIELDID', default = 0, noNaN=True)
                 offset_ra = getcard(hdr,'OFFRA', default = 0, noNaN=True)
                 offset_dec = getcard(hdr,'OFFDEC', default = 0, noNaN=True)
-                platetype = 'BHM&MWM'
+                platetype = 'FPS'
                 nhdr = 1
                 CONFNAME = MAPNAME
 

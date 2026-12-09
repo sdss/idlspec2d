@@ -93,6 +93,7 @@ function create_arcstruct, narc
 
   ftemp = create_struct( name='ARC_STRUCT', $
     'NAME', '', $
+    'COLOR','', $
     'TAI', 0D, $
     'TSEP', 0D, $
     'QBAD', 0B, $
@@ -678,6 +679,7 @@ pro spcalib, flatname, arcname, fibermask=fibermask, cartid=cartid, $
     endif
     
     arcstruct[iarc].name = arcname[iarc]
+    arcstruct[iarc].color = color
     arcstruct[iarc].tai = tai
     arcstruct[iarc].iflat = iflat
     arcstruct[iarc].qbad = qbadarc

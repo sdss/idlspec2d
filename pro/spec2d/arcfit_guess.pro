@@ -88,8 +88,7 @@ function arcfit_iter, spec, loglam, intensity, $
    npad = long((npix+1)/2) ; Padding on left and right of spectra before
                           ; cross-correlating
 
-   ; Pad, subtract baseline (with median filter), and smooth input spectrum
-   ; Also, take the square-root of the intensity.
+   ; Pad, subtract baseline, and smooth observed spectrum
    speccorr = spec
    medval1 = median(spec[0:50<npix-1]) ; Median value of left of spectrum
    medval2 = median(spec[npix-50>0:npix-1]) ; Median value of right of spectrum
@@ -99,21 +98,21 @@ function arcfit_iter, spec, loglam, intensity, $
    speccorr = sqrt(speccorr > 1) ; Weight by the square-root of the intensity
 
    bestcorr = -2.0
-   bestcoeff = 0
    coeff_lo = aset.coeff - dcoeff * (nsteps-1)/(2.*nsteps)
    coeff_lo[0] = aset.coeff[0] ; Set this coefficient to its central value,
                                ; e.g. that passed in ASET.  We will be doing
                                ; the cross-correlation left and right of this.
    tempset = aset
 
-   ; Set minimum number of lags to check equal to 10 pixels
+   ; Determine cross-correlation lags
    lagmax = long( dcoeff[0] / (2. * abs(aset.coeff[1]) / npix) + 1 ) > 10
    nlag = long(lagmax/dlag)
    lags = (indgen(nlag) - long(nlag/2)) * dlag
+
    splog, 'Searching lags from ', min(lags), ' to ', max(lags), $
     ' spaced ', dlag, ' pixels', format='(a,i5,a,i5,a,i3,a)'
 
-   ; Loop over all coefficients except the first one
+   ; Loop over coefficient combinations
    nsteptot = 1
    for ic=1, ncoeff-1 do nsteptot = nsteptot * nsteps[ic]
    for istep=0, nsteptot-1 do begin

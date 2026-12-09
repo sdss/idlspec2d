@@ -19,7 +19,8 @@ pro merge_sdrmodel, data=data, hdr=hdr
     endif else begin
         FPS = 1
         if strmatch(sxpar(hdr,'CARTID'), '*FPS-S*', /fold_case) then obs='LCO' else obs='APO'
-        sxaddpar, hdr, 'PLATETYP', 'BHM&MWM',  before='END'
+;        sxaddpar, hdr, 'PLATETYP', 'BHM&MWM',  before='END'
+        sxaddpar, hdr, 'PLATETYP', 'FPS',  before='END'
     endelse
 
     cam = strtrim(SXPAR(hdr, 'CAMERAS'),2)
