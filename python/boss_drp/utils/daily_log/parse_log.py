@@ -2,7 +2,7 @@ from boss_drp.utils.daily_log.Flag import *
 from boss_drp.utils.chpc2html import chpc2html
 from boss_drp.field import field_to_string as f2s
 from boss_drp.field import Field
-
+from boss_drp.utils.daily_log.jsonlog import get_logjson
 import pandas as pd
 import os.path as ptt
 import re
@@ -10,6 +10,74 @@ from collections import OrderedDict
 import numpy as np
 import time
 import glob
+from copy import deepcopy
+import json
+
+class VerifyLog:
+    def __init__(self, run2d, field, mjd, epoch=False, custom = None, mjd1d=None):
+        self.logfile = get_logjson(run2d, field, mjd, epoch=epoch, custom=custom, mjd1d=mjd1d)
+        self.log = None
+        if self.logfile.exists():
+            try:
+                with open(self.logfile, "r", encoding="utf-8") as f:
+                    self.log = json.load(f)
+                self.available = True
+            except (OSError, json.JSONDecodeError):
+                # The status file may be between atomic updates, or may be
+                # unreadable.  Let the caller fall back to parsing the log.
+                self.log = None
+
+    def check(self, step):
+        """Return the Flag and message recorded for a pipeline step.
+
+        ``step`` may be a canonical step name (for example ``spDiag2d``) or
+        the path/name of that step's log file.  The latter keeps this method
+        compatible with ``parse_log(file, ...)`` at its existing call site.
+        """
+        logfile = str(step)
+        step_is_logfile = step not in self.log['steps']
+
+        if step_is_logfile:
+            filename = ptt.basename(logfile)
+            step = next(
+                (name for name in self.log['steps'] if name in filename),
+                None,
+            )
+
+
+        if step not in self.log['steps']:
+            filename = ptt.basename(str(step))
+            step = next((name for name in self.log['steps'] if name in filename),
+                        None)
+
+        if step is None or step not in self.log['steps']:
+            return running, None
+
+        result = self.log['steps'][step]
+        status = result.get('status', 'pending')
+        message = result.get('message')
+
+        if status in ('complete', 'skipped'):
+            return NoIssues, message
+        if status == 'failed':
+            # verify() only marks stopped and NoExp results as failed, but the
+            # JSON schema currently stores the message rather than the flag.
+            if message and 'No Good Exposures' in message:
+                return NoExp, message
+            return stopped, message
+        if status == 'pending':
+            if message is not None:
+                return running, message
+
+            # The logfile exists, so the step has started and is running.
+            if step_is_logfile and ptt.exists(logfile):
+                return running, None
+
+            # No logfile means the step has not started.
+            return running, f'<b>{step}</b> not yet run'
+
+        return running, message
+  
 
 
 def parse_log(file, custom=None):
@@ -42,7 +110,7 @@ def parse_log(file, custom=None):
                                             msg = None
                                 elif 'SPCALIB: r' in msg:
                                     for li, ll in enumerate(lines):
-                                        noerr = noerr_cal_.check(li, ll, key)
+                                        noerr = noerr_cal_r.check(li, ll, key)
                                         if noerr == 'No error':
                                             msg = None
                             if msg is not None:
@@ -99,7 +167,12 @@ class LogCheck:
         self.custom = custom
         self.dither = dither
         self.epoch = epoch
-        self.obs = obs.lower()
+        try:
+            self.obs = obs.lower()
+        except:
+            self.obs = None
+
+        self.verify_log = VerifyLog(run2d, self.field, mjd, epoch=epoch, custom=custom, mjd1d=mjd1d)
 
     def html(self, fbase=[], exts =None):
         rs = ''
@@ -129,7 +202,10 @@ class LogCheck:
             flag = NoIssues
             
             if ptt.splitext(file)[-1] == '.log':
-                flag, tnote = parse_log(file, custom=self.custom)
+                if self.verify_log.log is not None:
+                    flag, tnote = self.verify_log.check(file)
+                else:
+                    flag, tnote = parse_log(file, custom=self.custom)
                 if 'v6_1' in self.run2d:
                     if 'spCalib_QA' in fb:
                         flag = NoIssues

@@ -1,10 +1,8 @@
 from boss_drp.utils.daily_log.Flag import *
-from boss_drp.field import Field
-from boss_drp import daily_dir
+from boss_drp.utils.daily_log.jsonlog import get_logjson
 from pathlib import Path
 import json
 import sys
-from os import getenv
 
 
 
@@ -111,22 +109,6 @@ run_log = {
 }
 
 
-def get_logjson(run2d, field, mjd, mjd1d=None, epoch=False, custom=None, var=False):
-
-    status_dir =  Path(daily_dir) / 'Status_logs' / f'{run2d}'
-    if custom:
-        status_dir = status_dir / f'{custom}'
-    elif epoch:
-        status_dir = status_dir / 'epoch'
-    else:
-        status_dir = status_dir / 'daily'
-    mjd_s = mjd1d if mjd1d is not None else mjd
-    mjd_grp = '{:0>3d}XX'.format(int(mjd_s)//100)
-    status_dir = status_dir / mjd_grp / mjd_s 
-    logjson = status_dir / f'status_{field}-{mjd}.json'
-    if mjd1d is not None:
-        logjson = status_dir / f'status_{field}-{mjd}_{mjd1d}.json'
-    return logjson
 
 def setup_json(run2d, field, mjd, mjd1d=None, epoch=False, custom=None, run1d=None, obs=None, **kwargs):
    
@@ -172,6 +154,16 @@ steps_key = {"readfibermap":'spfibermap',
             "spspec_reformat":'spSpec_reformat',
             "spcalib_qa":"spCalib_QA",
             "all":"all"}
+
+
+def status(run2d, field, mjd, mjd1d=None, epoch=False, custom=None, run1d=None, obs=None, **kwargs):
+   
+    logjson = get_logjson(run2d, field, mjd, mjd1d, epoch, custom)
+
+    with open(logjson, 'r', encoding='utf-8') as file:
+        data = json.load(file)
+        print(json.dumps(data, indent=4))
+
 
 def verify(step, run2d, field, mjd, epoch=False, custom = None, skip=False, 
            verbose=False, mjd1d=None, **kwargs):

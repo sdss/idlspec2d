@@ -1,7 +1,6 @@
 from jinja2 import Template
 from boss_drp.field import field_to_string, Fieldtype, Field
 from boss_drp.Config import config
-from boss_drp.utils.verify_step import get_logjson
 import boss_drp
 import copy
 import os
@@ -102,8 +101,6 @@ def config2redux(plan2d = [], plancombine = '',
                       healpix = (config.pipe.get('Stage.run_healpix') and (not custom) and (not epoch)),
                       spplan2d = plan2d, #Lists
                       spplancomb = ptt.basename(plancombine),
-                      idlspec2d_module_change = None,
-                      idlutils_module_change = None
     )
     if obs is not None:
         lco = True if obs.lower() == 'lco' else False
@@ -116,12 +113,10 @@ def config2redux(plan2d = [], plancombine = '',
 
     if config.pipe.get('general.RUN2D') != config.pipe.get('general.RUN1D'): 
         run1d = config.pipe.get('general.RUN1D')
-        pipe_flags['idlspec2d_module_change'] = f'module switch idlspec2d idlspec2d/{run1d.strip()}'
-    if config.pipe.get('general.idlutils_1d') is not None:
-        idlutils_1d = config.pipe.get('general.idlutils_1d')
-        pipe_flags['idlutils_module_change'] = f'module switch idlutils idlutils/{idlutils_1d.strip()}'
-
-            
+    #    pipe_flags['idlspec2d_module_change'] = f'module switch idlspec2d idlspec2d/{run1d.strip()}'
+    #if config.pipe.get('general.idlutils_1d') is not None:
+    #    idlutils_1d = config.pipe.get('general.idlutils_1d')
+    #    pipe_flags['idlutils_module_change'] = f'module switch idlutils idlutils/{idlutils_1d.strip()}'
 
     if not custom:
         ftype = Fieldtype(fieldid=field, mjd=mjd, obs = obs)
@@ -131,7 +126,7 @@ def config2redux(plan2d = [], plancombine = '',
         plates = False
         legacy = False
     
-
+    
     extra_lookup = dict(release = config.pipe.get('general.RELEASE'),
                       V_TARG = None if config.pipe.get('general.V_TARG') == '*' else '',
                       remote = config.pipe.get('general.REMOTE'),
@@ -140,9 +135,16 @@ def config2redux(plan2d = [], plancombine = '',
                       run1d=config.pipe.get('general.RUN1D'),
                       epoch = epoch, custom=custom, allsky=allsky, mjd1d = custom_single_mjd, 
                       custom_field=('_'.join(cfield) if custom is not None else None),
-                      field=field, mjd=mjd, obs =obs)
+                      field=field, mjd=mjd, obs =obs, generation=config.pipe.get('general.survey'))
     
     _config = copy.deepcopy(config.pipe)
+
+    _config['post.fieldmerge']['datamodel'] = _config['post.fieldmerge'].pop('datamodel_file', None)
+    _config['post.fieldmerge']['line_datamodel'] = _config['post.fieldmerge'].pop('line_datamodel_file', None)
+    _config['post.fieldlist']['datamodel'] = _config['post.fieldlist'].pop('Fieldlist_datamodel', None)
+    _config['post.spCalib']['datamodel'] = _config['post.spCalib'].pop('calib_datamodel', None)
+
+
 
 
     if lco and int(mjd) < 60402: #Pre proper implementation of fixed-screen flats for arc2trace
@@ -165,9 +167,10 @@ def config2redux(plan2d = [], plancombine = '',
                  XCSAO=         (py_flags,  _config.get('analyze.XCSAO'),
                                  {'custom':'custom_field','epoch':'epoch'},[]),
                  fieldlist=     (py_flags,  _config.get('post.fieldlist'),
-                                 ['epoch'],[]),
+                                 ['epoch','generation'],[]),
                  fieldmerge=    (py_flags,  _config.get('post.fieldmerge'),
-                                 ['custom','epoch'],['skip_specprimary', 'clobber_fmjd']),
+                                 ['custom','epoch','generation'],
+                                 ['skip_specprimary', 'clobber_fmjd']),
                  specFiles=     (py_flags,  _config.get('post.spec'),
                                  ['epoch','custom','allsky'],[]),
                  spcalib=       (py_flags,  _config.get('post.spCalib'),
