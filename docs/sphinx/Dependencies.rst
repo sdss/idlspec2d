@@ -8,9 +8,6 @@ Setup Requirements
 
 A number of system environmental variables and paths are required to run the BOSS DRP.
 
-Running at the University of Utah CHPC
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
-At Utah, modules (`github.com/sdss/sdss_modules <https://github.com/sdss/sdss_modules>`_) are used to maintain the the required packages and paths. For the BOSS pipeline, the bhm modules are used to manage these for the BOSS pipeline.
 
 Environmental Variables
 ^^^^^^^^^^^^^^^^^^^^^^^

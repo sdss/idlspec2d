@@ -125,8 +125,8 @@ If you are using the legacy Command Line interface:
 
 .. code-block:: shell
 
-    uurundaily --lco --module bhm/|idlspec2d_version|  --fast --merge3d --no_dither --monitor
-    uurundaily --apo --module bhm/|idlspec2d_version|  --fast --merge3d --no_dither --monitor
+    uurundaily --lco  --fast --merge3d --no_dither --monitor
+    uurundaily --apo  --fast --merge3d --no_dither --monitor
 
 
 
@@ -145,7 +145,7 @@ If you are using the legacy Command Line interface:
 
 .. code-block:: shell
 
-    uurundaily --lco --module bhm/|idlspec2d_version|  --fast --merge3d --no_dither --monitor --mjd 60000
-    uurundaily --apo --module bhm/|idlspec2d_version|  --fast --merge3d --no_dither --monitor --mjd 60000
+    uurundaily --lco  --fast --merge3d --no_dither --monitor --mjd 60000
+    uurundaily --apo  --fast --merge3d --no_dither --monitor --mjd 60000
 
 
