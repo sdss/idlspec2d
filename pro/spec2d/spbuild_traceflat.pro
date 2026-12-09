@@ -1,5 +1,5 @@
 
-pro spbuild_traceflat, plan2d=plan2d, mjd=mjd, obs=obs, flat=flat, arc=arc, debug=debug, saveraw=saveraw, hart=hart
+pro spbuild_traceflat, plan2d=plan2d, mjd=mjd, obs=obs, flat=flat, arc=arc, debug=debug, saveraw=saveraw, hart=hart, plot=plot
     CPU, TPOOL_NTHREADS = 1
     if not keyword_set(plan2d) then plan2d = ['SOS']
     print,plan2d
@@ -83,15 +83,31 @@ pro spbuild_traceflat, plan2d=plan2d, mjd=mjd, obs=obs, flat=flat, arc=arc, debu
 
             plottitle = ' FIELDID='+strtrim(yanny_par(hdr, 'fieldname'),2) +' '+ ' MJD='+strtrim(mjd,2)+' '
             if narc eq 1 then begin
+                arcstruct = 0
                 spcalib, flatname, arcname, cartid=cartid, indir=rawdir, ecalibfile=ecalibfile, $
                         plottitle=plottitle, flatinfoname=flatinfoname, arcinfoname=arcinfoname,$
-                        plates = plates, legacy=legacy, timesep=0, saveraw = saveraw, debug=debug, /buildTraceFlat
+                        plates = plates, legacy=legacy, timesep=0, saveraw = saveraw, debug=debug, $
+                        arcstruct=arcstruct, /buildTraceFlat
+                if keyword_set(plot) then begin
+                    arc = arcstruct[0]
+                    qaplot_arcline, *(arc.xdif_tset), *(arc.wset), *(arc.lambda), $
+                            rejline=*(arc.rejline), color=arc.color,$
+                            title = arc.color+' Arcline fit for '+arc.name
+                endif
             endif else begin
                 foreach arcname1, arcname, iarc do begin
+                    arcstruct = 0
                     splog, 'Running ', arcname1, ' ', arcinfoname
                     spcalib, flatname, arcname1, cartid=cartid, indir=rawdir, ecalibfile=ecalibfile, $
                             plottitle=plottitle, flatinfoname=flatinfoname, arcinfoname=arcinfoname,$
-                            plates = plates, legacy=legacy, timesep=0, saveraw = saveraw, debug=debug, /buildTraceFlat
+                            plates = plates, legacy=legacy, timesep=0, saveraw = saveraw, debug=debug, $
+                            arcstruct= arcstruct, /buildTraceFlat
+                    if keyword_set(plot) then begin
+                        arc = arcstruct[0]
+                        qaplot_arcline, *(arc.xdif_tset), *(arc.wset), *(arc.lambda),$
+                                rejline=*(arc.rejline), color=arc.color,$ 
+                                title = arc.color+' Arcline fit for '+arc.name
+                    endif
                 endforeach
             endelse
         endforeach
