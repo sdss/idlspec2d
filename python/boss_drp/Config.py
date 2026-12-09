@@ -11,6 +11,41 @@ import operator
 from ruamel.yaml import YAML
 import json
 from io import StringIO
+import re
+env_pattern = re.compile(r"^\$\{([^}|]+)(?:\|[^}]*)?\}$")
+from boss_drp.run.queue import Queue
+
+
+# def check_envvars(data):
+#     for key, value in data.items():
+#         if isinstance(value, dict):
+#             check_envvars(value)
+#         elif isinstance(value, str):
+#             match = env_pattern.fullmatch(value)
+#             if match:
+#                 envvar = match.group(1)
+#                 if envvar not in os.environ:
+#                     data[key] = None
+
+def check_envvars(data):
+    affected = {}
+
+    for key, value in data.items():
+        if isinstance(value, dict):
+            nested = check_envvars(value)
+            if nested:
+                affected[key] = nested
+
+        elif isinstance(value, str):
+            match = env_pattern.fullmatch(value)
+            if match:
+                envvar = match.group(1)
+                if envvar not in os.environ:
+                    affected[key] = value
+                    data[key] = None
+
+    return affected
+
 
 class QueueConfigError(Exception):
     """This is a custom exception."""
@@ -27,58 +62,92 @@ DEFAULT_PATHS = [
 ]
 
 
-NOT_BOOL = {'general':'*', 'fmjdselect':'*', 'customSettings':['custom_name'], 'custom_name':['schema_file'], 
-            'plan':['type'], 'plan.daily':['minscience','dailyplan_logfile'],
-            'plan.epoch':['min_epoch_length', 'epochplan_logfile', 'max_epoch_length'],
-            'plan.custom':['cartons', 'program', 'catalogids', 'customplan_logfile'],
-            'plan.trace':['traceplan_logfile'], 'fibermap':['datamodel'], 'reduce':['map3d', 'docams', 'nitersky'],
-            'combine':['minsn2', 'bscore'], 'analyze':'*', 
-            'post.fieldmerge':['datamodel_file', 'line_datamodel_file', 'batchwise.ndays'],
-            'post':['spCalib', 'healpix'], 'monitor':['pause'], 
-            'Summary.batchwise':['ndays', 'backup','n_iter','mjdstart','mjdend','MJD_dir']}
+NOT_BOOL = {
+    'general': '*',
+    'fmjdselect': '*',
+    'datamodels': '*',
+    'customSettings': ['custom_name', 'schema_file'],
+    'plan': ['type'],
+    'plan.daily': ['minscience', 'dailyplan_logfile'],
+    'plan.epoch': ['min_epoch_length', 'epochplan_logfile', 'max_epoch_length'],
+    'plan.custom': ['cartons', 'program', 'catalogids', 'customplan_logfile'],
+    'plan.trace': ['traceplan_logfile'],
+    'fibermap': ['datamodel'],
+    'reduce': ['map3d', 'docams', 'nitersky'],
+    'combine': ['minsn2', 'bscore'],
+    'analyze': '*',
+    'post.fieldmerge': ['datamodel_file', 'line_datamodel_file'],
+    'post.fieldmerge.batchwise': ['ndays'],
+    'post': ['spCalib', 'healpix'],
+    'monitor': ['pause'],
+    'Summary.batchwise': [
+        'ndays', 'backup', 'n_iter', 'mjdstart', 'mjdend', 'MJD_dir'
+    ],
+}
 
-BOOL = {'general':['REMOTE'], 'fmjdselect':['epoch', 'custom', 'dither', 'commissioning','batch_mjd','trace_all_mjds']}
+BOOL = {
+    'general': ['REMOTE'],
+    'fmjdselect': [
+        'epoch', 'custom', 'dither', 'commissioning',
+        'batch_mjd', 'trace_all_mjds',
+        'increment_nextmjd', 'daily_epoch'
+    ]
+}
 
 queue_bool = ['no_write','no_submit','exclusive']
-def fill_none_with_false(cfg, path=""):
+def fill_none_with_false(cfg, path="", notbool = None):
     """
     Recursively replace None with False according to NOT_BOOL / BOOL rules.
     """
+    if notbool is None:
+        notbool = {}
     for key, value in cfg.items():
-        full_path = f"{path}.{key}" if path else key
 
         # Recurse into nested dicts
         if isinstance(value, dict):
-            fill_none_with_false(value, full_path)
+            full_path = f"{path}.{key}" if path else key
+            fill_none_with_false(value, full_path, notbool)
             continue
 
         # Only act on None values
         if value is not None:
             continue
 
-        if path in queue_bool:
-            cfg[path] = False
+        if key in queue_bool:
+            cfg[key] = False
 
         rule = NOT_BOOL.get(path, None)
         if rule is None:
             continue
+        if isinstance(rule, list):
+            rule = rule.copy()
+        alt_ = notbool.get(path,rule)
+        if rule == '*':
+            rule = alt_
+        elif alt_  == '*':
+            rule = alt_
+        else:
+            if isinstance(alt_, str):
+                alt_ = [alt_]
+            rule = rule.copy()
+            rule.extend(alt_)
 
         # Sections marked with '*': only keys in BOOL are set to False
         if rule == '*':
             if key in BOOL.get(path, []):
                 cfg[key] = False
             # otherwise leave as None
+            continue
 
         # Sections with explicit "do not bool" lists:
         # listed keys stay None, everything else becomes False
-        elif isinstance(rule, list):
+        if isinstance(rule, list):
             if key not in rule:
                 cfg[key] = False
-
+            continue
         # Sections not mentioned in NOT_BOOL:
         # all None values become False
-        else:
-            cfg[key] = False
+        cfg[key] = False
 
     return cfg
                     
@@ -90,11 +159,32 @@ def to_td(s):
     return timedelta(hours=h, minutes=m, seconds=sec)
 
 class QueueConfig:
-    def __init__(self, obj, queue_config, queue_config_file):
+    def __init__(self, obj, queue_config, queue_config_file, name, noenvvar):
         self._obj = obj
+        self._name = name
         self._queue_config = queue_config
         self._queue_config_file = queue_config_file
+        self._noenvvar = noenvvar
+        #try:
+        if True:
+            _test = Queue(self)
+            pfile = _test._queue.client.config
+            for key, k1 in [('ppn','ppn'),('nodes','nodes'),
+                            ('wall','walltime'),
+                            ('mem','mem')]: #mem_per_cpu & jobs expliily ignored
+                try:
+                    if key in noenvvar['max']:
+                        if self._obj['max'][key] is None:
+                            self._obj['max'][key] = getattr(pfile,k1) 
+                except:
+                    pass
+        # except:
+        #     pass
 
+
+        for key, value in list(self._obj.items()):
+            if key not in ('max', 'fallback'):
+                self.set(key, value)
 
     def __getattr__(self, item):
         # pass through all other attribute lookups
@@ -104,25 +194,30 @@ class QueueConfig:
         return self._obj[key]
 
     def __setitem__(self, key, value):
-        self._obj[key] = value
+        self.set(key, value)
 
     def set(self, name, value, force=False):
-        if (value is None) & (not force): 
+        if value is None and not force:
             return
-        elif not force:
-            maxval = self._obj.get(f'max.{name}')
-        else:
-            maxval = None
-        if maxval is not None:
-            if name in ['wall','walltime']:
+
+        maxval = None
+        if not force:
+            maxval = (self._obj.get('max') or {}).get(name)
+
+        if maxval is not None and value is not None:
+            if name in ('wall', 'walltime'):
                 _val = to_td(value)
                 _maxval = to_td(maxval)
             else:
-                _val = value
+                _val = int(value)
                 _maxval = int(maxval)
+
             if _val > _maxval:
-                raise QueueConfigError(f"Invalid {name}: {value} > max value ({maxval})")
-        self._obj[f'{name}'] = value
+                raise QueueConfigError(
+                    f"Invalid {name}: {value} > max value ({maxval})"
+                )
+
+        self._obj[name] = value
 
     def to_dict(self, label = None):
         bundle = True if self._obj.get('nbundle') is not None else False
@@ -154,11 +249,12 @@ class QueueConfig:
         # return a new QueueConfig wrapping the copied object
         return QueueConfig(copied_obj, 
                        self._queue_config, 
-                       self._queue_config_file)
+                       self._queue_config_file, 
+                       self._name, self._noenvvar)
     def _fallback(self):
         if self._obj.get('fallback') is None:
             return
-        _queue = get_config('queue', allow_user=True, config_file=self._queue_config_file,
+        _queue = get_config(self.name, allow_user=True, config_file=self._queue_config_file,
                                     config_envvar='BOSS_DRP_QUEUE_CONFIG_PATH')
         avail_config = ','.join(_queue.keys())
         _queue = _queue.get(self._queue_config)
@@ -167,7 +263,7 @@ class QueueConfig:
             if var != self._obj.get(key):
                 updates[key] = self._obj.get(key)
 
-        _queue = get_config('queue', allow_user=True, config_file=self._queue_config_file,
+        _queue = get_config(self.name, allow_user=True, config_file=self._queue_config_file,
                                     config_envvar='BOSS_DRP_QUEUE_CONFIG_PATH')
         avail_config = ','.join(_queue.keys())
         _queue = _queue.get(self._obj.get('fallback.config'))   
@@ -204,7 +300,7 @@ class Config:
 
         
     # def load(self, config, queue_config, config_file=None, queue_config_file=None):
-    def load(self, queue_config=None,  queue_config_file=None, config_name = 'boss_drp', config_file=None,):
+    def load(self, queue_config=None,  queue_config_file=None, config_name = 'boss_drp', config_file=None, config_queue_name = 'queue'):
         # The pipeline steps will not use this config file, 
         # but could have their own in future if idl is ported to python
         ptest = splog._log.propagate
@@ -224,21 +320,26 @@ class Config:
             os.environ.pop('BOSS_DRP_PIPE_CONFIG_PATH', None)
         if queue_config is not None:
             try:
-                self._queue = get_config('queue', allow_user=True, config_file=queue_config_file,
+                self._queue = get_config(config_queue_name, allow_user=True, config_file=queue_config_file,
                                           config_envvar='BOSS_DRP_QUEUE_CONFIG_PATH')
             except:
-                self._queue = get_config('queue', allow_user=True, config_file=queue_config_file,
+                self._queue = get_config(config_queue_name, allow_user=True, config_file=queue_config_file,
                                           config_envvar=None)
+
+            noenvvar = check_envvars(self._queue)
+
             avail_config = ','.join(self._queue.keys())
             _queue = self._queue.get(queue_config)
+            noenvvar = noenvvar[queue_config]
             self._queue_config_name = queue_config
 
             if _queue is None:
                 raise QueueConfigError(f"Missing queue Configuration for {queue_config} (available: {avail_config})")
+
             
             splog.info(f'Loaded Cluster Queue Config {queue_config} from {self._queue._CONFIG_FILE}')
 
-            self.queue = QueueConfig(_queue, queue_config, queue_config_file)
+            self.queue = QueueConfig(_queue, queue_config, queue_config_file, config_queue_name, noenvvar)
         splog._log.propagate = ptest
 
     def __repr__(self):
