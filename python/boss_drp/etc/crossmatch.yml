@@ -1,0 +1,17 @@
+#mapping of catalogdb version to name
+v0: 
+  catversion: ["0.0*","0.1*"]
+  catversionpk: 21
+  description: plates
+v0p5: 
+  catversion: ["0.5*"]
+  catversionpk: 25      
+  description: early SDSS-V FPS
+v1: 
+  catversion: ["1.*"]
+  catversionpk: 31
+  description: SDSS-V FPS
+v2:  
+  catversion: [2.*"]
+  catversionpk: 100 #TODO: update
+  description: SDSS6 v2 (initial crossmatch for SDSS6)
