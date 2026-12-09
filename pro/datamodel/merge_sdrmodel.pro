@@ -37,7 +37,7 @@ pro merge_sdrmodel, data=data, hdr=hdr
         mkhdr, mergedHdr, data $
     else  mkhdr, mergedHdr, ''
     sxdelpar, mergedHdr, ['COMMENT','DATE']
-    sxdelpar, mergedHdr, ['CAMROW','CAMCOL','VERSIDL','VERSUTIL','VERSREAD','VERSLOG','VERSFLAT','TWOPHASE','QUALITY']
+    sxdelpar, mergedHdr, ['CAMROW','CAMCOL','VERSIDL','VERSUTIL','VERSREAD','VERSLOG','VERSFLAT','QUALITY']
 
     
     ; Copy from raw to output header
