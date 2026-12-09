@@ -72,8 +72,11 @@ end
 ; NSMOOTH = Sigma in pixels for Gaussian-smoothing kernal
 ; DLAG    = Step in lags for cross-correlation
 
+
 function arcfit_iter, spec, loglam, intensity, $
- aset, dcoeff, nsteps, nsmooth=nsmooth, dlag=dlag, bestcorr=bestcorr
+ aset, dcoeff, nsteps, nsmooth=nsmooth, dlag=dlag, bestcorr=bestcorr, $
+ model=model, lmodellambda=lmodellambda, finallambda=finallambda, $
+ lagbest_out=lagbest_out
 
    npix = N_elements(spec)
    nline = N_elements(loglam)
@@ -128,7 +131,7 @@ function arcfit_iter, spec, loglam, intensity, $
 
       ; Construct the simulated arc spectrum
       traceset2xy, tempset, xtemp, loglambda
-      model = fltarr(npix+2*npad)
+      model_temp = fltarr(npix+2*npad)
 
       if (loglambda[1] GT loglambda[0]) then begin ; Ascending wavelengths
          for iline=0, nline-1 do begin
@@ -137,8 +140,10 @@ function arcfit_iter, spec, loglam, intensity, $
             if (iloc GE 1 AND iloc LE npix-2) then begin
                dx = loglam[iline] - loglambda[iloc]
                dpix = loglambda[iloc+1] - loglambda[iloc]
-               model[npad+iloc:npad+iloc+1] = model[npad+iloc:npad+iloc+1] $
-                + intensity[iline] * [1-dx/dpix, dx/dpix]
+
+               model_temp[npad+iloc:npad+iloc+1] = $
+                model_temp[npad+iloc:npad+iloc+1] + $
+                intensity[iline] * [1-dx/dpix, dx/dpix]
             endif
          endfor
       endif else begin ; Descending wavelengths
@@ -148,28 +153,31 @@ function arcfit_iter, spec, loglam, intensity, $
             if (iloc GE 1 AND iloc LE npix-2) then begin
                dx = loglambda[iloc] - loglam[iline]
                dpix = loglambda[iloc] - loglambda[iloc+1]
-               model[npad+iloc:npad+iloc+1] = model[npad+iloc:npad+iloc+1] $
-                + intensity[iline] * [1-dx/dpix, dx/dpix]
+
+               model_temp[npad+iloc:npad+iloc+1] = $
+                model_temp[npad+iloc:npad+iloc+1] + $
+                intensity[iline] * [1-dx/dpix, dx/dpix]
             endif
          endfor
       endelse
 
-      ; Smooth the model spectrum.
-      ; Also, take the square-root of the intensity.
-      model = convol(model, gausskern, /center, /edge_truncate)
-      model = sqrt(model > 1) - 1 ; Weight by the square-root of the intensity
+      ; Smooth model and apply square-root weighting
+      model_temp = convol(model_temp, gausskern, /center, /edge_truncate)
+      model_temp = sqrt(model_temp > 1) - 1 ; Weight by the square-root of the intensity
 
       ; Test for the cross-correlation being ill-defined...
-      if (stddev(speccorr) EQ 0 OR stddev(model) EQ 0) then begin
+      if (stddev(speccorr) EQ 0 OR stddev(model_temp) EQ 0) then begin
          corrval = -1
          icorr = 0
       endif else begin
-         corrval = max( c_correlate(speccorr, model, lags), icorr)
+         corrval = max( c_correlate(speccorr, model_temp, lags), icorr)
       endelse
 
+      ; Preserve the best-fitting model AND its wavelength grid
       if (corrval GT bestcorr) then begin
          bestcorr = corrval
          bestlambda = loglambda
+         bestmodel = model_temp
          lagbest = lags[icorr]
 ; DEBUG PLOTS
 ; splot,speccorr,xr=[npad,npix+npad]
@@ -183,9 +191,25 @@ function arcfit_iter, spec, loglam, intensity, $
 
    endfor
 
-   ; Convert to a trace set with XMIN=0, XMAX=NPIX-1
-   xy2traceset, dindgen(npix)-lagbest, bestlambda, wset, ncoeff=ncoeff, $
-    xmin=0, xmax=npix-1, maxiter=1
+   ; Construct final lag-corrected wavelength solution
+   xy2traceset, dindgen(npix)-lagbest, bestlambda, wset, $
+    ncoeff=ncoeff, xmin=0, xmax=npix-1, maxiter=1
+
+   ; ----------------------------------------------------------
+   ; Diagnostic outputs
+   ; ----------------------------------------------------------
+
+   ; Best model, with cross-correlation padding removed
+   model = bestmodel[npad:npad+npix-1]
+
+   ; Original wavelength grid used to construct that model
+   lmodellambda = bestlambda
+
+   ; Final wavelength grid, including the lag correction
+   traceset2xy, wset, xfinal, finallambda
+
+   ; Best cross-correlation lag in pixels
+   lagbest_out = lagbest
 
    return, wset
 end
@@ -243,10 +267,35 @@ function arcfit_guess, spec, loglam, intensity, color=color, func=func, $
    dcoeff[0] = dcoeff[0] / 5. ; Narrow search on coefficient #0
    dcoeff[1] = dcoeff[1] / 6. ; Narrow search on coefficient #1
    wset = arcfit_iter(spec, loglam, intensity, $
-    wset, dcoeff, nsteps, nsmooth=4.0, dlag=1, bestcorr=bestcorr)
+    wset, dcoeff, nsteps, nsmooth=4.0, dlag=1, $
+    bestcorr=bestcorr, model=model, $
+    lmodellambda=lmodellambda, finallambda=finallambda, $
+    lagbest_out=lagbest)
 
-   splog, 'Initial wavelength fit = ', wset.coeff, format='(a,99f9.5)'
+   splog, 'Initial wavelength fit = ', wset.coeff, $
+    format='(a,99f9.5)'
    splog, 'Initial correlation = ', bestcorr
+
+   save_model = 0
+   ; Optional FITS diagnostics
+   if keyword_set(save_model) then begin
+
+      filename = color + '_arcmodel.fits'
+
+      mwrfits_named, spec, filename, /create, name='ARCSPEC'
+      mwrfits_named, model, filename, name='ARCMODEL'
+      mwrfits_named, lmodellambda, filename, name='MODEL_LL'
+      mwrfits_named, finallambda, filename, name='FINAL_LL'
+      mwrfits_named, wset, filename, name='WSET'
+      s = REPLICATE({loglam: 0.0D, intensity: 0.0D}, N_ELEMENTS(loglam))
+      s.loglam = loglam
+      s.intensity = intensity
+      mwrfits_named, s, filename, name='ARCLINE'
+
+      ; Store the best lag as a one-element array
+      mwrfits_named, [lagbest], filename, name='LAGBEST'
+
+   endif
 
    return, wset
 end

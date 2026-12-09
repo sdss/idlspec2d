@@ -212,7 +212,8 @@ pro fitarcimage, arc, arcivar, xcen, ycen, wset, wfirst=wfirst, $
          spec = arc[*,row]
       end
 
-      aset = arcfit_guess( spec, lamps.loglam, lamps.intensity, color=color, $
+      mask = where(lamps.good eq 1)
+      aset = arcfit_guess( spec, lamps[mask].loglam, lamps[mask].intensity, color=color, $
        bestcorr=bestcorr, _EXTRA=KeywordsForArcfit_guess)
 
       splog, 'Best correlation = ', bestcorr
