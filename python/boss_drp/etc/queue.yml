@@ -6,6 +6,7 @@
 #   queue_sub_dir:                    # Location when the queue batch files will be written
 #   no_write:                         # Do not write slurm batch files (True/False)
 #   no_submit: False                  # Write but do not submit the batch files (True/False)
+#   profile:                          # SDSS_CHPC profile to load (v2 of sdss_slurm)
 #   alloc: ${SLURM_ALLOC}             # Slurm allocation/account
 #   partition: ${SLURM_ALLOC}         # Slurm partition
 #   qos: sdss                         # Slurm Quality-of-Service (QOS)
@@ -41,6 +42,7 @@ tagged_daily:                        # Default for uubatchpbs/uurundaily
   queue_sub_dir: ${SLURM_SCRATCH_DIR}
   no_write:
   no_submit: False
+  profile:
   alloc: ${SLURM_ALLOC}
   partition: ${SLURM_ALLOC}
   qos: sdss
@@ -72,6 +74,7 @@ fast_daily:                        # Modified Version of tagged_daily for uubatc
   queue_sub_dir:  ${SLURM_SCRATCH_DIR}
   no_write:
   no_submit: False
+  profile:
   alloc: ${SLURM_ALLOC} #-fast
   partition: ${SLURM_ALLOC}
   qos: sdss-fast
@@ -103,6 +106,7 @@ tagged_noshare:                        # Modified Version for uubatchpbs/uurunda
   queue_sub_dir:  ${SLURM_SCRATCH_DIR}
   no_write:
   no_submit: False
+  profile:
   alloc: ${SLURM_ALLOC}
   partition: ${SLURM_ALLOC}
   qos: sdss
@@ -134,6 +138,7 @@ catchup:                        # Modified Version for uubatchpbs/uurundaily for
   queue_sub_dir:  ${SLURM_SCRATCH_DIR}
   no_write:
   no_submit: False
+  profile:
   alloc: ${SLURM_ALLOC}
   partition: ${SLURM_ALLOC}
   qos: sdss
@@ -165,6 +170,7 @@ catchup_noshare:                        # Modified Version for uubatchpbs/uurund
   queue_sub_dir:  ${SLURM_SCRATCH_DIR}
   no_write:
   no_submit: False
+  profile:
   alloc: ${SLURM_ALLOC}
   partition: ${SLURM_ALLOC}
   qos: sdss
@@ -197,6 +203,7 @@ urgent:                        # Modified Version of tagged_daily for uubatchpbs
   queue_sub_dir:  ${SLURM_SCRATCH_DIR}
   no_write:
   no_submit: False
+  profile: 
   alloc: ${SLURM_ALLOC} #-urgent
   partition: ${SLURM_ALLOC}
   qos: sdss-urgent
@@ -232,6 +239,7 @@ readfibermap:                        # Default for stand alone slurm_readfiberma
   queue_sub_dir:  ${SLURM_SCRATCH_DIR}
   no_write:
   no_submit: False
+  profile:
   alloc: ${SLURM_ALLOC}
   partition: ${SLURM_ALLOC}
   qos: sdss
@@ -263,6 +271,7 @@ spTrace:                        # Default for stand alone slurm_spTrace runs
   queue_sub_dir:  ${SLURM_SCRATCH_DIR}
   no_write:
   no_submit: False
+  profile:
   alloc: ${SLURM_ALLOC}
   partition: ${SLURM_ALLOC}
   qos: sdss
@@ -293,6 +302,7 @@ summary:                        # Default for stand alone slurm_Summary runs
   scheduler:
   queue_sub_dir:  ${SLURM_SCRATCH_DIR}
   no_write:
+  profile:
   alloc: ${SLURM_ALLOC}
   partition: ${SLURM_ALLOC}
   qos: sdss
@@ -323,6 +333,7 @@ summary_full:                        # Modified version for stand alone slurm_sp
   scheduler:
   queue_sub_dir:  ${SLURM_SCRATCH_DIR}
   no_write:
+  profile:
   alloc: ${SLURM_ALLOC}
   partition: ${SLURM_ALLOC}
   qos: sdss
@@ -354,6 +365,7 @@ flatlib:                        # Default for flatlib reduce
   queue_sub_dir:  ${SLURM_SCRATCH_DIR}
   no_write:
   no_submit: False
+  profile:
   alloc: ${SLURM_ALLOC}
   partition: ${SLURM_ALLOC}
   qos: sdss
@@ -386,6 +398,7 @@ sos:                        # Default for SOS cluster Run
   queue_sub_dir:  ${SLURM_SCRATCH_DIR}
   no_write:
   no_submit: False
+  profile:
   alloc: ${SLURM_ALLOC}
   partition: ${SLURM_ALLOC}
   qos: sdss
@@ -434,5 +447,10 @@ sos:                        # Default for SOS cluster Run
 # partition: granite/granite-guest
 # qos: granite-freecycle/granite-guest
 
+#******** PROFILES **********
+# If you are using the newest version of SDSS-SLURM, profiles have been implemented for the 
+# default parameters (granite/notchpeak), as with the other options, supplying the other 
+# parameters will override the defaults, but it enables install/use of the package without 
+# Tcl module files/environmental variables
 ##################################
 

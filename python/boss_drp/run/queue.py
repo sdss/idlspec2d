@@ -18,20 +18,24 @@ class SlurmWarning(Warning):
         self.message = message
     def __str__(self):
         return repr(self.message)
-
 # Try importing SLURM queue if needed
+SDSS_SLURM_v2 = False
 if os.getenv('BOSS_DPR_QUEUE_TYPE', 'SDSS_CHPC') == 'SDSS_CHPC':
     try:
-        from slurm import queue
+        from slurm import Queue as queue
         os.environ['BOSS_DPR_QUEUE_TYPE'] = 'SDSS_CHPC'
-
+        SDSS_SLURM_v2 = True
     except Exception:
-        if not boss_drp.MOUNTAIN:
-            warnings.warn(
-                'No slurm package installed: printing command to STDOUT/logfile for manual run',
-                SlurmWarning
-            )
-        os.environ['BOSS_DPR_QUEUE_TYPE'] = 'NoCluster'
+        try:
+            from slurm import queue
+            os.environ['BOSS_DPR_QUEUE_TYPE'] = 'SDSS_CHPC'
+        except Exception:
+            if not boss_drp.MOUNTAIN:
+                warnings.warn(
+                    'No slurm package installed: printing command to STDOUT/logfile for manual run',
+                    SlurmWarning
+                )
+            os.environ['BOSS_DPR_QUEUE_TYPE'] = 'NoCluster'
 
 # ---------------------------------
 # Check if GNU Parallel is avaiable
@@ -82,6 +86,7 @@ class Queue:
         self.type = "base"
         self.config = config
         self._queue = None
+        self.profile = config.get('profile', None)
         self._ntask = 0
         self.key = ""
 
@@ -112,6 +117,9 @@ class SDSS_CHPC(Queue):
         if not self.config.get("no_write"):
             if "queue" in globals():
                 with splog.capture_prints():
+
+                    if SDSS_SLURM_v2:
+                        kwargs['profile'] = self.profile
                     self._queue = queue(*args, **kwargs)
             else:
                 self._queue = None
@@ -126,8 +134,9 @@ class SDSS_CHPC(Queue):
         if self.config.get("queue_sub_dir"):
             os.environ["SLURM_SCRATCH_DIR"] = self.config["queue_sub_dir"]
 
-        if os.getenv("SLURM_SCRATCH_DIR") is None:
-            os.environ["SLURM_SCRATCH_DIR"] = os.getcwd()
+        if not SDSS_SLURM_v2:
+            if os.getenv("SLURM_SCRATCH_DIR") is None:
+                os.environ["SLURM_SCRATCH_DIR"] = os.getcwd()
 
         if self._queue:
             with splog.capture_prints():
