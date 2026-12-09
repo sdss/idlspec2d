@@ -204,6 +204,7 @@ class Config:
                 "bright_sn2: " + str(self.bright_sn2) + "\n" +
                 "arc2trace:  " + str(self.arc2trace) + "\n" +
                 "forcea2t:   " + str(self.forcea2t) + "\n"+
+                "plot:       " + str(self.plot) + "\n"+
                 "pause:      " + str(self.pause) + "\n"+
                 "flag_bad:   " + str(self.flag_bad))
 

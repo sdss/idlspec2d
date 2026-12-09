@@ -104,7 +104,7 @@ def require_exactly_one(group_name, values):
     help="Show full help including all subcommands"
 )
 @click.pass_context
-def cli(ctx, CCDs, mode, unlock, exp, mjd, apo, lco, nodb, no_gz, no_reject,
+def cli(ctx, CCDs, mode, unlock, exp, mjd, apo, lco, nodb, no_gz, no_reject, run_flag_bad,
         clobber_fibermap, sdssv_sn2, sn2_15, bright, arc2trace,
         forcea2t, plot, verbose):
     """SOS process for reducing BOSS data on the Moutain"""
@@ -120,6 +120,7 @@ def cli(ctx, CCDs, mode, unlock, exp, mjd, apo, lco, nodb, no_gz, no_reject,
         nodb=nodb,
         no_gz=no_gz,
         no_reject=no_reject,
+        run_flag_bad=run_flag_bad,
         clobber_fibermap=clobber_fibermap,
         sdssv_sn2=sdssv_sn2,
         sn2_15=sn2_15,
@@ -206,6 +207,7 @@ def run_sos(args):
                 systemd=(args["mode"] == "systemd"),
                 nodb=args["nodb"],
                 no_reject=args["no_reject"],
+                run_flag_bad=args["run_flag_bad"],
                 clobber_fibermap=args["clobber_fibermap"],
                 sdssv_sn2=args["sdssv_sn2"],
                 sn2_15=args["sn2_15"],
@@ -257,6 +259,7 @@ def tools():
 @click.option('--ccd', multiple=True, default=None, help=f'CCDs to plot; defaults to both CCDs')
 @click.option('--redo', is_flag=True, default=False,  help='If set use sosredo rather then sos reductions')
 @click.option('--dev', is_flag=True, default=False,  help='If set use sosredo/dev rather then sos reductions')
+@click.option("--utah",'-u', is_flag=True, default=False, help='use utah test directory (same as SOS --utah option)')
 @click.option('--mask_end', is_flag=True, default=False,  help='Mask end of the spectra during plotting')
 
 @click.option('--ToOs', is_flag=True, default=False, help='Plot only ToO fibers')
@@ -264,7 +267,7 @@ def tools():
 @click.option('--science', is_flag=True, default=False,  help='Plot all fibers with science targets (includes ToOs and assigned)')
 @click.option('--pdf', is_flag=True, default=False,  help='Plot all fibers into a single multi-panel PDF instead of individual PNGs')
 @click.option('--single_ccd', is_flag=True, default=False, help='Only plot the specified CCD even if both are available')
-def run_plot(mjd, expid, obs, ccd, redo, dev, mask_end, toos, assigned, science, pdf, single_ccd):
+def run_plot(mjd, expid, obs, ccd, redo, dev, utah, mask_end, toos, assigned, science, pdf, single_ccd):
     """Plot the Science frame for SOS"""
     from boss_drp.sos import plot
     if not ccd:
@@ -272,7 +275,7 @@ def run_plot(mjd, expid, obs, ccd, redo, dev, mask_end, toos, assigned, science,
     if single_ccd: 
         ccd = [ccd[0]]
     for _ccd in ccd:
-        plot(mjd, expid, obs, _ccd, redo=redo, dev=dev, mask_end=mask_end, 
+        plot(mjd, expid, obs, _ccd, redo=redo, dev=dev, mask_end=mask_end, utah=utah,
              ToOs=toos, assigned=assigned, science=science, pdf=pdf, single_ccd=single_ccd)
 
 @tools.command(name='plot_night', context_settings={"help_option_names": ["-h", "--help"],"max_content_width": 150})
@@ -282,6 +285,7 @@ def run_plot(mjd, expid, obs, ccd, redo, dev, mask_end, toos, assigned, science,
 @click.option('--ccd', multiple=True, default=None, help=f'CCDs to plot; defaults to both CCDs')
 @click.option('--redo', is_flag=True, default=False,  help='If set use sosredo rather then sos reductions')
 @click.option('--dev', is_flag=True, default=False,  help='If set use sosredo/dev rather then sos reductions')
+@click.option("--utah",'-u', is_flag=True, default=False, help='use utah test directory (same as SOS --utah option)')
 @click.option('--mask_end', is_flag=True, default=False,  help='Mask end of the spectra during plotting')
 
 @click.option('--ToOs', is_flag=True, default=False, help='Plot only ToO fibers')
@@ -289,7 +293,7 @@ def run_plot(mjd, expid, obs, ccd, redo, dev, mask_end, toos, assigned, science,
 @click.option('--science', is_flag=True, default=False,  help='Plot all fibers with science targets (includes ToOs and assigned)')
 @click.option('--pdf', is_flag=True, default=False,  help='Plot all fibers into a single multi-panel PDF instead of individual PNGs')
 @click.option('--single_ccd', is_flag=True, default=False, help='Only plot the specified CCD even if both are available')
-def run_plot(mjd, obs, ccd, redo, dev, mask_end, toos, assigned, science, pdf, single_ccd):
+def run_plot(mjd, obs, ccd, redo, dev, utah, mask_end, toos, assigned, science, pdf, single_ccd):
     """Plot the Science frame for SOS"""
     from boss_drp.sos import plot
     if not ccd:
@@ -297,7 +301,7 @@ def run_plot(mjd, obs, ccd, redo, dev, mask_end, toos, assigned, science, pdf, s
     if not single_ccd: 
         ccd = [ccd[0]]
     for _ccd in ccd:
-        plot(mjd, None, obs, _ccd, redo=redo, dev=dev, mask_end=mask_end, 
+        plot(mjd, None, obs, _ccd, redo=redo, dev=dev, mask_end=mask_end, utah=utah,
              ToOs=toos, assigned=assigned, science=science, pdf=pdf, single_ccd=single_ccd)
 
 @tools.command(name='robodamus', context_settings={"help_option_names": ["-h", "--help"],"max_content_width": 150})
@@ -515,8 +519,8 @@ def flagbad_cmds():
         fn = click.option('-p','--print-only', 'printonly', is_flag=True, 
                           help="Only print the bad exposures, but don't add to header fix file")(fn)
         fn = click.option('--flavor',
-              type=click.Choice(['flat','arc','science','dark','bias']),
-              help='Type/Flavor of exposure', case_sensitive=False)(fn)
+              type=click.Choice(['flat','arc','science','dark','bias'],case_sensitive=False),
+              help='Type/Flavor of exposure')(fn)
         return fn
     return decorate
         

@@ -1,5 +1,6 @@
 {
   "legacy": {
+    "number":1,
     "field_range": [1, 14999],
     "mjd_range": {
       "apo": [0, 59030],
@@ -7,6 +8,7 @@
     }
   },
   "plates": {
+    "number":2,
     "field_range": [15000, 15999],
     "mjd_range": {
       "apo": [59030, 59550],
@@ -14,6 +16,7 @@
     }
   },
   "fps": {
+    "number":-1,
     "field_range": [16000, 999999],
     "mjd_range": {
       "apo": [59550, 70000],
@@ -21,21 +24,58 @@
     }
   },
   "sdssv": {
-    "field_range": [15000, 115000],
+    "number":3,
+    "field_range": [15000, 199999],
     "mjd_range": {
-      "apo": [59030, 61405],
+      "_comment": "TODO: verify these MJD ranges for end of SDSS-V",
+      "apo": [59030, 61409],
       "lco": [59030, 61680]
     }
   },
-  "as5": {
-    "field_range": [115000, 999999],
+  "commissioning": {
+    "number":-1,
+    "field_range": [16000, 100000],
     "mjd_range": {
-      "apo": [61405, 70000],
+      "apo": [59550, 70000],
+      "lco": [60000, 70000]
+    }
+  },
+  "sdss6": {
+    "number":4,
+    "field_range": [200000, 999999],
+    "mjd_range": {
+      "_comment": "TODO: verify these MJD ranges for SDSS6",
+      "apo": [61410, 70000],
       "lco": [61680, 70000]
     }
   },
-  "commissioning": {
-    "field_range": [16000, 100000],
+  "SDSS6_engineering": {
+    "number":-1,
+    "field_range": [200000, 209999],
+    "mjd_range": {
+      "apo": [59550, 70000],
+      "lco": [60000, 70000]
+    }
+  },
+  "SDSS6_Trigger": {
+    "number":-1,
+    "field_range": [230000, 999999],
+    "mjd_range": {
+      "apo": [59550, 70000],
+      "lco": [60000, 70000]
+    }
+  },
+  "SDSS6_APO": {
+    "number":-1,
+    "field_range": [210000, 219999],
+    "mjd_range": {
+      "apo": [59550, 70000],
+      "lco": [60000, 70000]
+    }
+  },
+  "SDSS6_LCO": {
+    "number":-1,
+    "field_range": [220000, 229999],
     "mjd_range": {
       "apo": [59550, 70000],
       "lco": [60000, 70000]

@@ -1,5 +1,6 @@
 from boss_drp.utils.splog import splog
 from boss_drp.summary import summary_names, fieldlist_name
+from boss_drp.field.generations import generations
 
 import matplotlib
 matplotlib.use('agg')
@@ -22,7 +23,7 @@ def plot_sky_locations():
         dataset = ds.dataset(fieldlist_name.parquet, format = 'parquet')
         scanner = dataset.scanner(columns=['RACEN','DECCEN','PROGRAMNAME',
                                           'FIELD_CADENCE','FIELD','SURVEY',
-                                          'STATUS1D','NEXP'])
+                                          'STATUS1D','NEXP','OBSERVATORY'])
         RA = []
         DEC = []
         prog = []
@@ -31,6 +32,7 @@ def plot_sky_locations():
         fsur = []
         status = []
         nexp = []
+        obs = []
 
         for batch in scanner.to_batches():
             RA.append(batch['RACEN'])
@@ -41,6 +43,8 @@ def plot_sky_locations():
             fsur.append(batch['SURVEY'])
             status.append(batch['STATUS1D'])
             nexp.append(batch['NEXP'])
+            obs.append(batch['OBSERVATORY'])
+
         RA = pa.chunked_array(RA).to_numpy().copy()
         DEC = pa.chunked_array(DEC).to_numpy().copy()
         prog = np.char.upper(pa.chunked_array(prog).to_numpy().copy().astype(str))
@@ -49,6 +53,7 @@ def plot_sky_locations():
         fsur = np.char.lower(pa.chunked_array(fsur).to_numpy().copy().astype(str))
         status = np.char.lower(pa.chunked_array(status).to_numpy().copy().astype(str))
         nexp = pa.chunked_array(nexp).to_numpy().copy()
+        obs = np.char.upper(pa.chunked_array(obs).to_numpy().copy().astype(str))
 
         idx = np.where(np.char.strip(status) == 'done')[0]
         RA = RA[idx]
@@ -59,6 +64,7 @@ def plot_sky_locations():
         fsur = fsur[idx]
         status = status[idx]
         nexp = nexp[idx]
+        obs = obs[idx]
         dataset = scanner = None
     else:
         with fits.open(fieldlist_name.name, memmap=True) as hdul:
@@ -72,6 +78,7 @@ def plot_sky_locations():
             fid  = flist['FIELD'][idx]
             fsur = np.char.lower(flist['SURVEY'][idx])
             status = np.char.lower(flist['STATUS1D'][idx])
+            obs = np.char.upper(flist['OBSERVATORY'][idx])
             nexp = flist['NEXP'][idx]
             flist = None
 # plot the RA/DEC in an area-preserving projection
@@ -80,11 +87,15 @@ def plot_sky_locations():
     DEC *= np.pi / 180
     phi = np.linspace(0, 2.*np.pi, 36)  #36 points
     r = np.radians(1.5)
-    C0=C1=C2=C3=C4=C5=C6=C7=0
+    
+    gen = []
+    for i in range(len(fid)):
+        gen.append(generations.find_generation(fieldid=int(fid[i]),latest=True))
 
     fig, ax = plt.subplots(figsize=(9.5*1.0,5.5*1.0), layout='constrained', subplot_kw={'projection': 'mollweide'})
     plt.grid(True)
     plt.title('SDSS plate/field locations')
+    used_colors = []
     for i in range(0, len(RA)):
         
         if RA[i] < np.pi:
@@ -93,90 +104,169 @@ def plot_sky_locations():
             x = RA[i] + r*np.cos(phi)-2*np.pi
         y = DEC[i] + r*np.sin(phi)
         if 'dark' in fcad[i].lower():
-            label = 'FPS DARK'  if C0 == 0 else None
-            ax.plot(x, y, color = 'blue', label = label, alpha=.5)
+            label = 'FPS DARK'
+            color = 'blue'
             C0 = 1
         elif 'bright' in fcad[i]:
-            label = 'FPS BRIGHT'  if C1 == 0 else None
-            ax.plot(x, y, color = 'orange', label = label, alpha=.5)
+            label = 'FPS BRIGHT'
+            color = 'orange'
             C1 = 1
         elif 'plate' in fcad[i]:
-            label = 'PLATE'  if C2 == 0 else None
-            ax.plot(x, y, color = 'green', label = label, alpha=.5)
+            label = 'PLATE' 
+            color = 'green'
             C2 = 1
         else:
-#            pass
-            label = 'MANUAL'  if C3 == 0 else None
-            ax.plot(x, y, color = 'saddlebrown', label = label, alpha=.5)
+            label = 'MANUAL'
+            color='saddlebrown'
             C3 = 1
+        if color in used_colors:
+            label = None
+        else:
+            used_colors.append(color)
+        ax.plot(x, y, color = color, label = label, alpha=.5)
 
     plt.legend(loc=1,fontsize=10)
     xlab = ['14h','16h','18h','20h','22h','0h','2h','4h','6h','8h','10h']
     txt = ax.set_xticklabels(xlab)
     for t in txt:
         t.set_path_effects([PathEffects.withStroke(linewidth=1, foreground='w')])
-    plt.savefig(ptt.join(fieldlist_name.outdir,'SDSSVc_s.png'),dpi=50,bbox_inches='tight')
-    plt.savefig(ptt.join(fieldlist_name.outdir,'SDSSVc.png'),dpi=500,bbox_inches='tight')
+    plt.savefig(ptt.join(fieldlist_name.outdir,'SDSSc_s.png'),dpi=50,bbox_inches='tight')
+    plt.savefig(ptt.join(fieldlist_name.outdir,'SDSSc.png'),dpi=500,bbox_inches='tight')
     plt.close()
-
-    C0=C1=C2=C3=C4=C5=C6=C7=C8=C9=0
 
 ####################################################################################
     fig, ax = plt.subplots(figsize=(9.5*1.0,5.5*1.0), layout='constrained', subplot_kw={'projection': 'mollweide'})
     plt.grid(True)
-    plt.title('SDSS-V plate/field locations')
+    plt.title('SDSS plate/field locations')
+    used_colors = []
+    colors = plt.get_cmap('tab20').colors
+    colors = colors[::2] + colors[1::2]
     for i in range(0, len(RA)):
-        if RA[i] < np.pi:
-            x = RA[i] + r*np.cos(phi)
+
+
+        rf = np.deg2rad(2.0 if obs[i] == 'APO' else 1.3)/2
+
+        ra, dec = RA[i], DEC[i]
+
+        y = np.arcsin(
+            np.sin(dec)*np.cos(rf)
+            + np.cos(dec)*np.sin(rf)*np.cos(phi)
+        )
+
+        x = ra + np.arctan2(
+            np.sin(phi)*np.sin(rf)*np.cos(dec),
+            np.cos(rf) - np.sin(dec)*np.sin(y)
+        )
+
+        # Wrap RA to [-pi, pi]
+        x = (x + np.pi) % (2*np.pi) - np.pi
+
+        # Prevent lines crossing the Mollweide boundary
+        jumps = np.where(np.abs(np.diff(x)) > np.pi)[0] + 1
+        x = np.insert(x, jumps, np.nan)
+        y = np.insert(y, jumps, np.nan)
+
+
+        if gen[i] == 'sdssv':
+            if 'RM' in prog[i].upper():
+                label = 'RM'
+                color = colors[0]#'blue'
+                zorder=5
+            elif 'MWM' in prog[i].upper():
+                label = 'MWM' 
+                color = colors[1]#'red'
+                zorder=4
+            elif 'AQMES-Medium'.upper() in prog[i].upper():
+                label = 'AQMES-Medium'
+                color = colors[2]#'pink'
+                zorder=4
+            elif 'AQMES-Wide'.upper() in prog[i].upper():
+                label = 'AQMES-Wide'
+                color = colors[3]#'orange'
+                zorder=4
+            elif 'AQMES-Bonus'.upper() in prog[i].upper():
+                label = 'AQMES-Bonus'
+                color = colors[4]#'magenta'
+                zorder=4
+            elif 'eFEDS'.upper() in prog[i].upper():
+                label = 'eFEDS'
+                color = colors[5]#'green'
+                zorder=4
+            elif 'OFFSET'.upper() in prog[i].upper():
+                label = 'OFFSET'
+                color = colors[6]#'black'
+                zorder=3
+            elif 'mwm-bhm' in fsur[i].lower():
+                label = 'MWM-BHM FPS'
+                color = colors[7]#'navy'
+                zorder=2
+            elif 'bhm-mwm' in fsur[i].lower():
+                label = 'BHM-MWM FPS'
+                color = colors[8]#'lightcoral'
+                zorder=2
+            else:
+                label = None
+                color = colors[9]#'saddlebrown'
+                zorder = 2
+        elif gen[i] == 'sdss6':
+            if 'RM' in prog[i].upper():
+                label = 'DUE Rhythm RM'
+                zorder=6   
+                color = colors[10]
+            elif 'HGE' in prog[i].upper():
+                label = 'HGE-DUE'
+                color = colors[11]
+            elif 'YSO' in prog[i].upper():
+                label = 'DUE YSO'
+                zorder=5
+                color = colors[12]
+            elif 'SEISMO' in prog[i].upper():
+                label = 'DUE Seismo'
+                zorder=5
+                color = color[13]
+            elif 'BINARIES' in prog[i].upper():
+                label = 'DUE Binaries'
+                zorder=5
+                color = color[14]
+            elif 'CLUSTERS' in prog[i].upper():
+                label = 'DUE Clusters'
+                zorder=5
+                color = color[15]
+            elif 'TRIGGER' in prog[i].upper():
+                label = 'DUE Trigger/Scope'
+                zorder=3
+                color = color[16]
+            elif 'HGE-DUE' in fsur[i]:
+                label = 'HGE-DUE FPS'
+                zorder=2
+                color = color[17]
+            elif 'DUE-HGE' in fsur[i]:
+                label = 'DUE-HGE FPS'
+                zorder=2
+                color = color[18]
+            elif 'DUE' in fsur[i]:
+                label = 'DUE FPS'
+                zorder=2
+                color = color[19]
         else:
-            x = RA[i] + r*np.cos(phi)-2*np.pi
-        y = DEC[i] + r*np.sin(phi)
-        if 'RM' in prog[i]:
-            label = 'RM'  if C0 == 0 else None
-            ax.plot(x, y, color = 'blue', label = label)
-            C0 = 1
-        elif 'MWM' in prog[i]:
-            label = 'MWM'  if C1 == 0 else None
-            ax.plot(x, y, color = 'red', label = label)
-            C1 = 1
-        elif 'AQMES-Medium'.upper() in prog[i]:
-            label = 'AQMES-Medium'  if C2 == 0 else None
-            ax.plot(x, y, color = 'pink', label = label)
-            C2 = 1
-        elif 'AQMES-Wide'.upper() in prog[i]:
-            label = 'AQMES-Wide'  if C3 == 0 else None
-            ax.plot(x, y, color = 'orange', label = label)
-            C3 = 1
-        elif 'AQMES-Bonus'.upper() in prog[i]:
-            label = 'AQMES-Bonus'  if C4 == 0 else None
-            ax.plot(x, y, color = 'magenta', label = label)
-            C4 = 1
-        elif 'eFEDS'.upper() in prog[i]:
-            label = 'eFEDS' if C5 == 0 else None
-            ax.plot(x, y, color = 'green', label = label)
-            C5 = 1
-        elif 'OFFSET'.upper() in prog[i]:
-            label = 'OFFSET'  if C6 == 0 else None
-            ax.plot(x, y, color = 'black', label = label)
-            C6 = 1
-        elif 'mwm-bhm' in fsur[i]:
-            label = 'MWM-BHM FPS'  if C7 == 0 else None
-            ax.plot(x, y, color = 'navy', label = label)
-            C7 = 1
-        elif 'bhm-mwm' in fsur[i]:
-            label = 'BHM-MWM FPS'  if C8 == 0 else None
-            ax.plot(x, y, color = 'lightcoral', label = label)
-            C8 = 1
+            label = None
+            color = colors[9]
+            zorder = 2
+            
+        if color in used_colors:
+            label = None
         else:
-            ax.plot(x, y, color = 'saddlebrown')
-            C9 = 1
+            used_colors.append(color)
+        ax.plot(x,y, color=color, label = label, zorder=zorder, lw=.9)
     plt.legend(loc=1,fontsize=10)
+    ax.xaxis.set_zorder(10)
+    ax.yaxis.set_zorder(10)
     xlab = ['14h','16h','18h','20h','22h','0h','2h','4h','6h','8h','10h']
     txt = ax.set_xticklabels(xlab)
     for t in txt:
         t.set_path_effects([PathEffects.withStroke(linewidth=1, foreground='w')])
-    plt.savefig(ptt.join(fieldlist_name.outdir,'SDSSV_s.png'),dpi=50,bbox_inches='tight')
-    plt.savefig(ptt.join(fieldlist_name.outdir,'SDSSV.png'),dpi=500,bbox_inches='tight')
+    plt.savefig(ptt.join(fieldlist_name.outdir,'SDSS_s.png'),dpi=50,bbox_inches='tight')
+    plt.savefig(ptt.join(fieldlist_name.outdir,'SDSS.png'),dpi=500,bbox_inches='tight')
     plt.close()
 
 ####################################################################################
@@ -224,8 +314,8 @@ def plot_sky_locations():
     for t in txt:
         t.set_path_effects([PathEffects.withStroke(linewidth=1, foreground='w')])
     cb.set_label('Number of Field-MJD ')
-    plt.savefig(ptt.join(fieldlist_name.outdir,'SDSSV3.png'),dpi=500,bbox_inches='tight')
-    plt.savefig(ptt.join(fieldlist_name.outdir,'SDSSV3_s.png'),dpi=50,bbox_inches='tight')
+    plt.savefig(ptt.join(fieldlist_name.outdir,'SDSS3.png'),dpi=500,bbox_inches='tight')
+    plt.savefig(ptt.join(fieldlist_name.outdir,'SDSS3_s.png'),dpi=50,bbox_inches='tight')
     plt.close()
 
 ####################################################################################
@@ -233,13 +323,12 @@ def plot_sky_targets(nobs=False, maxn=1000):
     splog.info('Producing Observed Target Density Plots')
     RA1 = None
     if not nobs:
-        if not ptt.exists(ptt.join(fieldlist_name.outdir,'SDSSV2.png')):
+        if not ptt.exists(ptt.join(fieldlist_name.outdir,'SDSS2.png')):
             RA1  = np.asarray([np.nan])
             DEC1 = np.asarray([np.nan])
             Nobs = np.zeros_like(DEC1)
 
     if RA1 is None:
-        print(summary_names.spAllfile_parquet)
         if ptt.exists(summary_names.spAllfile_parquet):
                
             dataset = ds.dataset(summary_names.spAllfile_parquet, format="parquet")
@@ -296,6 +385,6 @@ def plot_sky_targets(nobs=False, maxn=1000):
     for t in txt:
         t.set_path_effects([PathEffects.withStroke(linewidth=1, foreground='w')])
     cb.set_label('Nobs')
-    plt.savefig(ptt.join(fieldlist_name.outdir,'SDSSV2_s.png'),dpi=50,bbox_inches='tight')
-    plt.savefig(ptt.join(fieldlist_name.outdir,'SDSSV2.png'),dpi=500,bbox_inches='tight')
+    plt.savefig(ptt.join(fieldlist_name.outdir,'SDSS2_s.png'),dpi=50,bbox_inches='tight')
+    plt.savefig(ptt.join(fieldlist_name.outdir,'SDSS2.png'),dpi=500,bbox_inches='tight')
     plt.close()

@@ -487,7 +487,7 @@ def make_thumbnail(src, dst, scale=0.08, jpg=False):
             im.save(
                 dst,
                 "JPEG",
-                quality=.85,
+                quality=quality,
                 optimize=False
             )
         else:

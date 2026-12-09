@@ -1,6 +1,7 @@
 from boss_drp import idlspec2d_dir
 import os.path as ptt
 from boss_drp.field import Field, field_to_string
+from boss_drp.utils import get_dm
 from os import makedirs, getenv
 from typing import Optional
 from pathlib import Path
@@ -31,10 +32,16 @@ class Summary_names:
         self.daily_spline_parquet = None
         self._build_args = {}
 
-        self.datamodel = ptt.join(idlspec2d_dir, 'datamodel', 'spall_dm.par')
-        self.line_datamodel = ptt.join(idlspec2d_dir, 'datamodel', 'spzline_dm.par')
-        self.spcalib_datamodel = ptt.join(idlspec2d_dir, 'datamodel', 'spcalib_dm.par')
+        self.datamodel = get_dm('spall_dm.par')
+        self.line_datamodel = get_dm('spzline_dm.par')
+        self.spcalib_datamodel = get_dm('spcalib_dm.par')
         
+    def set_dm_gen(self, generation='sdss5', datamodel=None, 
+                   line_datamodel = None, spcalib_datamodel = None):
+        self.datamodel = get_dm('spall_dm.par', generation=generation, path = datamodel)
+        self.line_datamodel = get_dm('spzline_dm.par', generation=generation, path = line_datamodel)
+        self.spcalib_datamodel = get_dm('spcalib_dm.par', generation=generation)  
+
     def set(self, indir: str, run2d: str, outroot: Optional[str] = None,
                  field: Optional[str] = None, mjd: Optional[int] = None,
                  dev: bool = False, epoch: bool = False, custom: Optional[str] = None,

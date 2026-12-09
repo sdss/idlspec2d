@@ -12,7 +12,7 @@ def suppress_pyautogui_warning():
         if "pyautogui does not seem to be available" in text:
             return
         if "Status messages could not be retrieved" in text:
-            return #TODO: Is this always needed??
+            return 
         original_print(*args, **kwargs)
     builtins.print = filtered_print
     try:

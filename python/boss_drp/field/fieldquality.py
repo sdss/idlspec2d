@@ -73,9 +73,12 @@ class modeFieldQuality:
 
 class FieldQuality:
     def __init__(self):
+        self.modes = None
+
+    def _load(self):
         with open(Path(idlspec2d_dir) / 'python'/'boss_drp'/'etc' / 'fieldquality.yml') as f:
             requirements = yaml.load(f)
-        requirements = yaml.load(Path(idlspec2d_dir) / 'python'/'boss_drp'/'etc' / 'fieldquality.yml')
+        #requirements = yaml.load(Path(idlspec2d_dir) / 'python'/'boss_drp'/'etc' / 'fieldquality.yml')
         mode_to_qual = requirements['mode_to_qual']
         thresholds = requirements['Qual_thresholds']
         _defaults = {'blue': np.nan, 'red': np.nan, 'exptime': 3600.0, 
@@ -120,7 +123,8 @@ class FieldQuality:
             the incoming quality flag (associated with ['bad', 'marginal', 'good'])
 
         """
-        
+        if self.mode is None:
+            self._load()
         #if we want to scale the criteria to number of exposure... however, that could be misleading
         #scale = True if daily else False
         scale = False
@@ -151,9 +155,9 @@ class FieldQuality:
             # SDSS-V FPS
             mode = f'sdss5_{mode}'
             mode = mode.replace('_no_apogee_skies','')
-        elif ('fps' in row_gen) and ('as5' in row_gen):
-            # AS5 FPS
-            mode = f'as5_{mode}'
+        elif ('fps' in row_gen) and ('sdss6' in row_gen):
+            # SDSS6 FPS
+            mode = f'sdss6_{mode}'
 
         if self.modes[mode].design_completion:
             """ dark_plane only has a design completion criteria so determine number

@@ -236,6 +236,11 @@ def build():#setup, daily=False, email_start = False, obs = None):
         if config.pipe['fmjdselect.epoch']:
             flags.append('--epoch')
             bkflags.append('--epoch')
+        if config.pipe['fmjdselect.mjdrange']:
+            if config.pipe['fmjdselect.mjdrange'][0]:
+                flags.append(f"--mjdstart {config.pipe['fmjdselect.mjdrange'][0]}")
+            if config.pipe['fmjdselect.mjdrange'][1]:
+                flags.append(f"--mjdend {config.pipe['fmjdselect.mjdrange'][1]}")
         if config.pipe['customSettings.custom_name'] is not None:
             flags.append(f"--custom {config.pipe['customSettings.custom_name']}")
             bkflags.append(f"--custom {config.pipe['customSettings.custom_name']}")
@@ -299,7 +304,7 @@ def build():#setup, daily=False, email_start = False, obs = None):
                 j2_template = Template(template_file.read())
                 output_file.write(re.sub(r'\n\s*\n+', '\n\n',j2_template.render(pipe_flags)))
         splog.info("Generated Summary script: %s", ptt.join(job_dir,'run_pySummary'))
-        queue1.append("source "+ptt.join(job_dir,'run_pySummary'),
+        queue1.append("bash "+ptt.join(job_dir,'run_pySummary'),
                         outfile = log+".o.log", errfile = log+".e.log")
         if obs is not None:
             obs = np.atleast_1d(obs)
@@ -316,4 +321,3 @@ def build():#setup, daily=False, email_start = False, obs = None):
     return(queue1, title, [log+".o.log",log+".e.log"])
 
 
-#TODO: MJD range???

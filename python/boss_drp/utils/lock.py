@@ -1,12 +1,18 @@
 import os
 import socket
 import time
+from pathlib import Path
 
-#TODO: replace .lock with .lock.fits.gz or .lock.parquet etc
+def lock_filename(filename):
+    p = Path(filename)
+    extensions = "".join(p.suffixes)
+    base = p.name.removesuffix(extensions)
+    return str(p.with_name(f"{base}.lock{extensions}"))
+
 
 def lock(file, pause=5, niter=None, logger = print):
     """Acquire a lock using atomic O_CREAT|O_EXCL."""
-    lockfile = str(file) + ".lock"
+    lockfile = lock_filename(file)
     attempts = 0
 
     while niter is None or attempts < niter:
@@ -54,7 +60,7 @@ def lock(file, pause=5, niter=None, logger = print):
 
 def unlock(file, logger = print):
     """Release the lock."""
-    lockfile = str(file) + ".lock"
+    lockfile = lock_filename(file)
 
     try:
         os.unlink(lockfile)

@@ -179,6 +179,10 @@ def cmd_run_PyXCSAO(fitsfile, run1d, epoch, custom):
 @click.option("--logfile", type=str, default=None, help="Manually set logfile (including path)")
 @click.option("--debug", is_flag=True, help="Print full python errors instead of simplified logger messages")
 @click.option("--noplot", is_flag=True, help="Skip updating the sky plots")
+@click.option("--datamodel", type=str,
+              help="Supply a fieldlist datamodel file (defaults to $IDLSPEC2D/datamodel/fieldlist_dm.par)")
+@click.option("--generation", default='sdss5', help='SDSS Generation for datamodel (eg. sdss5)',
+              type=click.Choice(['sdss5','sdss6'], case_sensitive=True))
 @click.option("--to_fits", is_flag=True, help="Dump Parquet to fits format")
 @click.pass_context
 def run_fieldlists(ctx, **kwrds):
@@ -224,6 +228,8 @@ def run_fieldlists(ctx, **kwrds):
               help="Supply a spAll datamodel file (defaults to $IDLSPEC2D/datamodel/spall_dm.par)")
 @click.option("--line_datamodel", type=str,
               help="Supply a spline datamodel file (defaults to $IDLSPEC2D/datamodel/spzline_dm.par)")
+@click.option("--generation", default='sdss5', help='SDSS Generation for datamodel (eg. sdss5)',
+              type=click.Choice(['sdss5','sdss6'], case_sensitive=True))
 @click.option("--outroot", type=str,
               help="Path and root of filename for output (defaults to spectra/full or summary)")
 @click.option("--allsky", is_flag=True, help="Build spAll for Allsky Custom Coadd")
@@ -296,7 +302,8 @@ def run_reformat(ctx, **kwrds):
 @click.option('-bsra','--boss_spectro_redux_alt', 'boss_spectro_redux_alt', 
               help='Alternative BOSS_SPECTRO_REDUX for comparison')
 @click.option('--plot_only', is_flag=True, default=False, help='Create Plots but dont update summary file')
-
+@click.option("--datamodel", type=str,
+              help="Supply a spcalib_qa datamodel file (defaults to $IDLSPEC2D/datamodel/spcalib_qa_dm.par)")
 @click.pass_context
 def run_calibqa(ctx, **kwrds):
     """Compare photometric accuracy of standards"""
@@ -314,6 +321,8 @@ def run_calibqa(ctx, **kwrds):
 @click.option("--custom", type=str, help="Name of Custom Coadd schema")
 @click.option("--clobber", is_flag=True, help="Clobber spTargeting file")
 @click.option("--nobackup", is_flag=True, help="Skip backup of existing summary files")
+@click.option("--generation", default='sdss5', help='SDSS Generation for Targeting flags (eg. sdss5)',
+              type=click.Choice(['sdss5','sdss6'], case_sensitive=True))
 @click.option("--build_only", "build_only", is_flag=True, 
               help="Only build the spTargeting file and do not update summary files")
 @click.pass_context
@@ -327,7 +336,7 @@ def run_updateflags(ctx, **kwrds):
         args.topdir = os.getenv('BOSS_SPECTRO_REDUX')
     
     update_Targeting_flags(args.run2d, args.topdir, schema=args.custom, build_only=args.build_only,
-                           clobber=args.clobber, nobackup=args.nobackup)
+                           clobber=args.clobber, nobackup=args.nobackup, generation=args.generation)
 
 
 @run.command(name='Plot_QA', context_settings=dict(help_option_names=['-h', '--help'],max_content_width= 150)) 

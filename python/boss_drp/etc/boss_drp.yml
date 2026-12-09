@@ -3,12 +3,10 @@ general:
     BOSS_SPECTRO_REDUX: ${BOSS_SPECTRO_REDUX}       # Base directory for BOSS Spectro Reduction outputs  
     RUN2D: ${RUN2D}                                 # RUN2D version 
     RUN1D: ${RUN1D}                                 # RUN1D version 
-    idlutils_1d:                                    # IDLUtils Version for 1d pipe (if different from default)
     RELEASE: sdsswork                               # SDSS_ACCESS Release for data access
     V_TARG:                                         # MOS_TARGET product version (for no_db access)
     REMOTE:                                         # Use SDSS_ACCESS remote to retreive files
-    module:                                         # SDSSV Module file (used to track daily run progress - can run without)
-
+    survey: SDSS5                                   # Survey to use for Datamodel Selection (default: SDSS5; options: {SDSS5, SDSS6})
 
 Stage:  #Run this step of the pipeline (True/False) in uubatchpbs/uurundaily
     run_plan: True                                  # Run the plan step (True/False)
@@ -77,7 +75,7 @@ plan:
             multiple_arcs: False                    # Find all possible arc calibration frames
             flag_nomatch_manual: False              # if nomatched_arcs is False, builds spplan with unmatched arcs and mark as manual
         minscience: 1                               # Minimum number of science exposures to include plate in spPlan2d (default: 1)
-        plate_epoch:                                # Use a variable max epoch length for plate coadd
+        plate_epoch:                                # Use a variable max epoch length for plate coadd (True/False)
         quick1d: True                               # Use the list of new spPlan2d as a filter for fields to build spplancomb
         dailyplan_logfile:                          # Logfile for daily spPlan runs
         daily_plan_verbose:                         # Verbose logging for daily spPlan runs (True/False)
@@ -91,6 +89,7 @@ plan:
         epochplan_logfile:                          # Logfile for spPlanEpoch runs
         max_epoch_length:                           # Used solely for daily epoch runs to limit how many MJDs are checked for abandoned epochs
         use_mos_target: True                        # Use the MOS_TARGET product to build spPlans (otherwise defaults to all abandoned epochs) (True/False) 
+#        rerun_1day: True                            # Rerun coadding on 1 day epochs else symlink daily over (True/False) - currently not implemented 
 
     custom:
         coadd_mjdstart:                             # Minimum MJD for custom coadd spPlan (default: 0)  
@@ -118,6 +117,7 @@ fibermap:
     no_db: False                                    # Skip DB Queries and use the MOS_TARGET product flat files  (True/False)
     fast_no_db:                                     # If no_db, only get the mininimal information from MOS_TARGET to run pipeline  (True/False)
     datamodel:                                      # Data model file for spFibermap files (if different from default)
+    gaia_dr4: False                                 # Uses Gaia DR4 in place of DR3
 
 #Settings for Extraction, Reduction, and Calibration
 reduce:
@@ -166,6 +166,7 @@ post:
         noplot: False                               # Skip Creation of Sky plots
         started: False                              # Include "Started" epochs in fieldlist (True/False)        
         abandoned: True                             # Include "Abandoned" epochs in fieldlist (True/False)
+        Fieldlist_datamodel:                        # Data model file for Fieldlist files (if different from default)   
     fieldmerge:
         include_bad: True                           # Include "Bad" data in spAll files (True/False)
         include_XCSAO: True                         # Include pyXCSAO results in spAll files (True/False)
@@ -187,7 +188,8 @@ post:
     spec:
         plot: True                                  # Create Spectra Preview images (True/False)
         lsdr10:                                     # Add Legacy Survey DR10 links to html preview(True/False) 
-    spCalib: {}                                     # Settings for spCalib step (if run)
+    spCalib:                                        # Settings for spCalib step (if run)
+        calib_datamodel:                            # Data model file for spCalib_QA files (if different from default)   
     healpix: {}                                     # Settings for Healpix creation step (if run)
 
 email:

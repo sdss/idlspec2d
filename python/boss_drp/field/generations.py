@@ -1,11 +1,13 @@
 import boss_drp
 import json
 from pathlib import Path
+from boss_drp.utils.splog import splog
 
 class Generations:
     def __init__(self):
         self.mapping = None
         self._map_file = Path(boss_drp.__file__).parent / 'etc' / 'generations.json'
+        self._latest = None
     def load(self):
         """
         Load the generations mapping from the JSON file 
@@ -56,7 +58,7 @@ class Generations:
         obs: str
             the observatory to check (apo, lco)
         generations: list
-            the generations to check (sdssv, as5, legacy, plates, fps, etc)
+            the generations to check (sdssv, sdss6, legacy, plates, fps, etc)
         Returns:
         --------
         valid: bool
@@ -160,7 +162,7 @@ class Generations:
                 valid = False
         return valid
 
-    def find_generation(self, fieldid = None, mjd = None, obs = None):
+    def find_generation(self, fieldid = None, mjd = None, obs = None, latest=False):
         """
         Finds the generation for the given fieldid and mjd
         Parameters:
@@ -171,9 +173,11 @@ class Generations:
             the mjd to find the generation for       
         obs: str
             the observatory to find the generation for (apo, lco)
+        latest: bool
+            if set, only return the latest generation included
         Returns:
         --------
-        gen: str
+        gen: list[str]
             the generation for the given fieldid and mjd, None if not found
         """
         if self.mapping is None:
@@ -181,28 +185,34 @@ class Generations:
         if fieldid is None and mjd is None:
             return None
         gens = []
-        for gen in self.mapping.keys():
-            if fieldid is not None:
+        if fieldid is not None:
+            for gen in self.mapping.keys():
                 fieldid = int(fieldid)
-                if self.get(gen, field = True, obs=obs) == [None, None]:
+                _gen = self.get(gen, field = True, obs=obs)
+                if _gen == [None, None]:
                     continue
-                if fieldid < self.get(gen, field = True, obs=obs)[0]:
+                if fieldid < _gen[0]:
                     continue
-                if fieldid > self.get(gen, field = True, obs=obs)[1]:
+                if fieldid > _gen[1]:
                     continue
                 gens.append(gen)
-            if mjd is not None:
+        if mjd is not None:
+            for gen in self.mapping.keys():
                 mjd = int(mjd)
-                if self.get(gen, mjd = True, obs=obs) == [None, None]:
+                _gen = self.get(gen, mjd = True, obs=obs)
+                if _gen == [None, None]:
                     continue
-                if mjd < self.get(gen, mjd = True, obs=obs)[0]:
+                if mjd < _gen[0]:
                     continue
-                if mjd > self.get(gen, mjd = True, obs=obs)[1]:
+                if mjd > _gen[1]:
                     continue
                 gens.append(gen)
         if len(gens) == 0:
             return None
         gens = list(set(gens))
+        self._latest = max(gens, key=lambda k: self.mapping[k]['number'])
+        if latest:
+            return max(gens, key=lambda k: self.mapping[k]['number'])
         return gens
 
     def set_config(self, obs, field_only=False):
@@ -215,12 +225,13 @@ class Generations:
         field_only: bool
             if True, only set the field range, not the mjd range
         """
-        #TODO: Deal with SDSSV split MJD ends APO and LCO
         from boss_drp.Config import config, update_key
         if self.mapping is None:
             self.load()
         if isinstance(obs, (list, tuple, set)):
+            obs = set(obs)
             if len(obs) > 1:
+                splog.info('WARNING: requested multiple observatories... defaulting to APO')
                 obs = 'apo'
             else:
                 obs = obs[0]
@@ -232,8 +243,8 @@ class Generations:
         gens = []
         if config.pipe['SDSS_Generation.sdssv']:
             gens.append('sdssv')
-        if config.pipe['SDSS_Generation.as5']:
-            gens.append('as5')
+        if config.pipe['SDSS_Generation.sdss6']:
+            gens.append('sdss6')
         if config.pipe['SDSS_Generation.legacy']:
             gens.append('legacy')
         if len(gens) == 0:

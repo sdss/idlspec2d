@@ -51,8 +51,7 @@ class SciFrame:
         self.ccd = ccd
         self.confid = hdr['CONFID']
         self.fieldid = field_to_string(hdr['FIELDID'])
-
-        arc_f = ptt.join(sos_dir,hdr['WSETFILE'])
+        arc_f = ptt.join(sos_dir,mjd,hdr['WSETFILE'])
         wset = fits.getdata(arc_f,1)
         _, self.loglam = traceset2xy(TraceSet(wset))
         self.wave = np.power(10,self.loglam)
@@ -172,7 +171,8 @@ def _plotone(ax, spectra_dict, fiberids, fiber, mask_end=False):
 
     mags = np.asarray(fmap['CATDB_MAG'], dtype=float)
     mags = ','.join('-' if np.isnan(v) else f"{v:.2f}" for v in mags)
-    if ('u' in fmap['CATALOGID']) & (fmap['TOO'] == 1):
+
+    if ('u' in fmap['CATALOGID']) and (fmap['TOO'] == 1) and ('TOO_ID' in fmap):
         cid = fmap['TOO_ID']
         cid_label = 'ToO_ID'
         cid_title = f'too_{cid}'
@@ -194,9 +194,44 @@ def _plotone(ax, spectra_dict, fiberids, fiber, mask_end=False):
 
     return (fmap['RA'], fmap['DEC'], str(cid_title))
 
+def target_index(outdir, mjd, files):
+    # Create Target level index pages of all exposures for Targets plot
+    targets = set(files['name'])
+    targ_outdir = ptt.join(outdir,'..','Targets')
+    os.makedirs(targ_outdir,exist_ok=True)
+
+    for targ in targets:
+        targfiles = Table(names=('name', 'RA', 'DEC', 'title'), dtype=(str, float, float, str))  
+        row = files[files['name'] == targ][0]
+        targid = targ.split('-')[-1]
+        
+        for f in glob.glob(ptt.join(outdir,'*',f'*{targ}.png')):
+            relpath = ptt.relpath(f,start=targ_outdir)
+            targfiles.add_row((relpath.replace('.png',''), row['RA'], row['DEC'],ptt.basename(f).replace('.png','') ))
+
+
+        template = ptt.join(idlspec2d_dir, 'templates', 'html','spec_index.html')
+        jinja_data = dict(
+            pmjd=f'{mjd}-{targid}',
+            files = targfiles, ext='.png',
+            lsdr10=True, use_thumbs=False)
+        
+        if lock(ptt.join(targ_outdir, 'tmp-index.html'), pause=10, niter=4):
+            try:
+                with open(ptt.join(targ_outdir, 'tmp-index.html'), 'w') as f:
+                    with open(template) as t:
+                        html = Template(t.read()).render(jinja_data)
+                        f.write(html)
+                os.rename(ptt.join(targ_outdir, 'tmp-index.html'), ptt.join(targ_outdir, f'{targid}-{mjd}.html'))
+                splog.info('Saved target html to '+ptt.join(targ_outdir, f'{targid}-{mjd}.html'))
+            finally:
+                unlock(ptt.join(targ_outdir, 'tmp-index.html'))
+        else: 
+            splog.warning('Could not acquire lock for '+ptt.join(targ_outdir, 'tmp-index.html'))
+
 
 def plot(mjd, expid, obs, ccd_name, sos_dir= None, redo=False, mask_end=False, ToOs= False, 
-         assigned=False, science=False, pdf=True, single_ccd=False, dev=False, config = '*'):
+         assigned=False, science=False, pdf=True, single_ccd=False, dev=False, config = '*', utah=False):
     # This function serves as the main entry point for plotting the spectra for a given MJD, exposure ID, observatory, and CCD.
     # It locates the relevant science frame files for the specified parameters, creates SciFrame objects
     # to encapsulate the data and metadata for each CCD, applies any specified filtering criteria to select which fibers to plot,
@@ -224,6 +259,7 @@ def plot(mjd, expid, obs, ccd_name, sos_dir= None, redo=False, mask_end=False, T
     #       during plotting (default is False).
     # ToOs: bool, optional
     #     If True, only fibers that are marked as ToO (Target of Opportunity) in the fiber mapping will be plotted (default is False).
+    #     This is the SDSS-V analog of the SDSS6 Trigger targets (using ToO interally of simplicity)
     # assigned: bool, optional
     #     If True, only fibers that are marked as assigned to targets in the fiber mapping will be plotted (default is False).
     # science: bool, optional
@@ -235,14 +271,21 @@ def plot(mjd, expid, obs, ccd_name, sos_dir= None, redo=False, mask_end=False, T
     #       (default is False, in which case it will look for all CCDs in the exposure).
 
     mjd = str(mjd)
-    if (sos_dir is None) and (not boss_drp.MOUNTAIN):
-        sos_dir = os.getenv('BOSS_SOS_S') if obs.lower() == 'lco' else os.getenv('BOSS_SOS_N')
+    #if (sos_dir is None) and (not boss_drp.MOUNTAIN):
+    #    sos_dir = os.getenv('BOSS_SOS_S') if obs.lower() == 'lco' else os.getenv('BOSS_SOS_N')
     if sos_dir is None:
-        sos_dir = '/data/boss/sos'
-        if redo:
-            sos_dir = '/data/boss/sosredo'
-        if dev:
-            sos_dir = '/data/boss/sosredo/dev'
+        from boss_drp.sos.sos_classes import Config
+        cfg = Config()
+        os.environ['OBSERVATORY'] = obs.upper()
+        cfg.setup(redo=redo, utah=utah, test = dev)
+        sos_dir = cfg.sosdir
+        # sos_dir = '/data/boss/sos'
+        # if redo:
+        #     sos_dir = '/data/boss/sosredo'
+        # if dev:
+        #     sos_dir = '/data/boss/sosredo/dev'
+        # if utah:
+        #     sos_dir = ''
     else:
         if redo:
             sos_dir = sos_dir.replace('sos', 'sosredo')
@@ -278,13 +321,15 @@ def plot(mjd, expid, obs, ccd_name, sos_dir= None, redo=False, mask_end=False, T
 
     spectra_dict = {}
     for ccd in ccds:
-        spectra_dict[ccd] = SciFrame(mjd, ccd, ccds[ccd], sos_dir)
+        sci_f = glob.glob(ptt.join(sos_dir,mjd,f'sci-{config}-{ccd}?-{str(expid).zfill(8)}.fits'))[0]
+        spectra_dict[ccd] = SciFrame(mjd, ccd, sci_f, sos_dir)
     
     mask = None
     s = spectra_dict[next(iter(spectra_dict))]
     mask = np.full((s.sci.shape[0],), True)
+    mask = mask & (s.fmap['ON_TARGET'] == 1)
     if ToOs:
-        mask = mask &(s.fmap['TOO'] == 1)
+        mask = mask & (s.fmap['TOO'] == 1)
     if assigned:
         mask = mask & (s.fmap['ASSIGNED'] == 1)
     if science:
@@ -302,8 +347,8 @@ def plot(mjd, expid, obs, ccd_name, sos_dir= None, redo=False, mask_end=False, T
     os.makedirs(outdir,exist_ok=True)
     expid = str(expid).zfill(8)
 
-    outdir = ptt.join(outdir, expid)
-    os.makedirs(outdir,exist_ok=True)
+    expoutdir = ptt.join(outdir, expid)
+    os.makedirs(expoutdir,exist_ok=True)
 
     with matplotlib.rc_context(rc={ 'font.family': 'DejaVu Sans', 
                                    'pdf.fonttype': 42,
@@ -315,7 +360,7 @@ def plot(mjd, expid, obs, ccd_name, sos_dir= None, redo=False, mask_end=False, T
             num_pages = (num_panels + panels_per_page - 1) // panels_per_page  # Calculate total number of pages
 
             # Create a PDF file
-            with PdfPages(ptt.join(outdir,f'{expid}-{mjd}_{ccd_name}.pdf')) as pdf:
+            with PdfPages(ptt.join(expoutdir,f'{expid}-{mjd}_{ccd_name}.pdf')) as pdf:
                 
                 fiber = 0
                 for page in range(num_pages):
@@ -340,17 +385,17 @@ def plot(mjd, expid, obs, ccd_name, sos_dir= None, redo=False, mask_end=False, T
                     pdf.savefig(fig)
                     plt.close(fig)
             if not single_ccd:
-                if lock(ptt.join(outdir,f'{expid}-{mjd}.pdf'), pause=10, niter=4):
+                if lock(ptt.join(expoutdir,f'{expid}-{mjd}.pdf'), pause=2, niter=4):
                     try:
-                        os.rename(ptt.join(outdir,f'{expid}-{mjd}_{ccd_name}.pdf'), ptt.join(outdir,f'{expid}-{mjd}.pdf'))
-                        splog.info('Saved to '+ptt.join(outdir,f'{expid}-{mjd}.pdf'))
+                        os.rename(ptt.join(expoutdir,f'{expid}-{mjd}_{ccd_name}.pdf'), ptt.join(expoutdir,f'{expid}-{mjd}.pdf'))
+                        splog.info('Saved to '+ptt.join(expoutdir,f'{expid}-{mjd}.pdf'))
                     finally:
-                        unlock(ptt.join(outdir,f'{expid}-{mjd}.pdf'))
+                        unlock(ptt.join(expoutdir,f'{expid}-{mjd}.pdf'))
                 else:
-                    splog.warning('Could not acquire lock for '+ptt.join(outdir,f'{expid}-{mjd}.pdf'))
-                    splog.info('Saved to '+ptt.join(outdir,f'{expid}-{mjd}_{ccd_name}.pdf'))
+                    splog.warning('Could not acquire lock for '+ptt.join(expoutdir,f'{expid}-{mjd}.pdf'))
+                    splog.info('Saved to '+ptt.join(expoutdir,f'{expid}-{mjd}_{ccd_name}.pdf'))
             else:
-                splog.info('Saved to '+ptt.join(outdir,f'{expid}-{mjd}_{ccd_name}.pdf'))
+                splog.info('Saved to '+ptt.join(expoutdir,f'{expid}-{mjd}_{ccd_name}.pdf'))
         else:
             files = Table(names=('name', 'RA', 'DEC', 'title'), dtype=(str, float, float, str))  
             for i, fiber in enumerate(fiberids):
@@ -364,55 +409,56 @@ def plot(mjd, expid, obs, ccd_name, sos_dir= None, redo=False, mask_end=False, T
                 # plt.tight_layout(pad=1.0, rect=[0.03, 0.03, 0.97, 0.97])
                 
                 if not single_ccd:
-                    filename = f'{expid}-{mjd}-{title}.jpg'
+                    filename = f'{expid}-{mjd}-{title}.png'
         
                 else:
-                    filename = f'{expid}-{mjd}_{ccd_name}-{title}.jpg'
+                    filename = f'{expid}-{mjd}_{ccd_name}-{title}.png'
 
-                if lock(ptt.join(outdir,filename), pause=10, niter=4):
+                if lock(ptt.join(expoutdir,filename), pause=10, niter=4):
                     try:
 
-                        plt.savefig( ptt.join(outdir,filename),
+                        plt.savefig( ptt.join(expoutdir,filename),
                                     dpi=144, facecolor="white", edgecolor="white",)
-                        # plt.savefig(ptt.join(outdir,filename))
-                        make_thumbnail(ptt.join(outdir,filename), 
-                                    ptt.join(outdir,filename.replace('.jpg', '.thumb.jpg')), 
-                                    scale=0.13, jpg=True)
-                        #splog.info('Saved individual fiber plot to '+ptt.join(outdir,filename))
+                        # plt.savefig(ptt.join(expoutdir,filename))
+                        make_thumbnail(ptt.join(expoutdir,filename), 
+                                    ptt.join(expoutdir,filename.replace('.png', '.thumb.png')), 
+                                    scale=0.13, jpg=False)
+                        #splog.info('Saved individual fiber plot to '+ptt.join(expoutdir,filename))
                     finally:
-                        unlock(ptt.join(outdir,filename))
+                        unlock(ptt.join(expoutdir,filename))
                 else:
-                    splog.warning('Could not acquire lock for '+ptt.join(outdir,filename))
-                    filename = f'{expid}-{mjd}_{ccd_name}-{fiber}.jpg'
-                    splog.info('Saved individual fiber plot to '+ptt.join(outdir,filename))
-                    plt.savefig(ptt.join(outdir,filename),
+                    splog.warning('Could not acquire lock for '+ptt.join(expoutdir,filename))
+                    filename = f'{expid}-{mjd}_{ccd_name}-{fiber}.png'
+                    splog.info('Saved individual fiber plot to '+ptt.join(expoutdir,filename))
+                    plt.savefig(ptt.join(expoutdir,filename),
                             dpi=120,  facecolor="white", edgecolor="white",)
-                    make_thumbnail(ptt.join(outdir,filename), 
-                                    ptt.join(outdir,filename.replace('.jpg', '.thumb.jpg')), 
-                                    scale=0.13, jpg=True)
+                    make_thumbnail(ptt.join(expoutdir,filename), 
+                                    ptt.join(expoutdir,filename.replace('.png', '.thumb.png')), 
+                                    scale=0.13, jpg=False)
                 plt.close(fig)
-                files.add_row((ptt.basename(filename).replace('.jpg',''), ra, dec, title))
+                files.add_row((ptt.basename(filename).replace('.png',''), ra, dec, title))
         
-        template = ptt.join(idlspec2d_dir, 'templates', 'html','spec_index.html')
-        jinja_data = dict(
-            pmjd=f'{mjd}-{expid}',
-            files = files, ext='.jpg',
-            lsdr10=True, use_thumbs=False)
+            template = ptt.join(idlspec2d_dir, 'templates', 'html','spec_index.html')
+            jinja_data = dict(
+                pmjd=f'{mjd}-{expid}',
+                files = files, ext='.png',
+                lsdr10=True, use_thumbs=False)
+            
+
+            if lock(ptt.join(expoutdir, 'tmp-index.html'), pause=10, niter=4):
+                try:
+                    with open(ptt.join(expoutdir, 'tmp-index.html'), 'w') as f:
+                        with open(template) as t:
+                            html = Template(t.read()).render(jinja_data)
+                            f.write(html)
+                    os.rename(ptt.join(expoutdir, 'tmp-index.html'), ptt.join(expoutdir, f'{expid}-{mjd}.html'))
+                    splog.info('Saved individual fiber plots to '+ptt.join(expoutdir, f'{expid}-{mjd}.html'))
+                finally:
+                    unlock(ptt.join(expoutdir, 'tmp-index.html'))
+            else: 
+                splog.warning('Could not acquire lock for '+ptt.join(expoutdir, 'tmp-index.html'))
         
 
-        if lock(ptt.join(outdir, 'tmp-index.html'), pause=10, niter=4):
-            try:
-                with open(ptt.join(outdir, 'tmp-index.html'), 'w') as f:
-                    with open(template) as t:
-                        html = Template(t.read()).render(jinja_data)
-                        f.write(html)
-                os.rename(ptt.join(outdir, 'tmp-index.html'), ptt.join(outdir, f'{expid}-{mjd}.html'))
-                splog.info('Saved individual fiber plots to '+ptt.join(outdir, f'{expid}-{mjd}.html'))
-            finally:
-                unlock(ptt.join(outdir, 'tmp-index.html'))
-        else: 
-            splog.warning('Could not acquire lock for '+ptt.join(outdir, 'tmp-index.html'))
-        
+            splog.info('Saved individual fiber plots to '+expoutdir)
 
-        splog.info('Saved individual fiber plots to '+outdir)
-        
+            target_index(outdir, mjd, files)

@@ -79,3 +79,8 @@ mode_to_qual:
     SDSS5_bright_time: FPS_bright_qual
     SDSS5_bright_time_eng: FPS_bright_qual
     SDSS5_mixed_mode: FPS_bright_qual
+
+    SDSS6_dark_rm: FPS_rm_qual
+    SDSS6_dark_scope: FPS_monit_qual
+    SDSS6_bright_time: FPS_bright_qual
+    SDSS6_bright_HGE: FPS_bright_qual

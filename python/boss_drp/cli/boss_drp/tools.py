@@ -189,7 +189,7 @@ def run_sdR_hdrfix(ctx, **kwrds):
 @click.option("-e", "--expid", required=False, type=int, default=None,
               help="Exposure ID to manually set the calibration frame exposure ID")
 @click.option("-t", "--type", "cal_type", required=True, help="Calibration Type",
-              type=click.Choice(["arc", "flat"], case_sensitive=False))
+              type=click.Choice(["arc", "flat","traceflat","tracearc"], case_sensitive=False))
 @click.option("--nogit", is_flag=True, help="Skip automatic git add")
 def run_flag_manual_cal(observatory, mjd, field, expid, cal_type, nogit):
     """Build spManCal.par file to flag manual alternative calibration frames for spPlan"""

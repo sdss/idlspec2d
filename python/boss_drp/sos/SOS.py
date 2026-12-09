@@ -17,7 +17,7 @@ from boss_drp.sos.db.loadSN2Value import loadSN2Values
 from boss_drp.sos.licenselock import licenselock
 from boss_drp.sos.log2html import log2html
 with HiddenPrints():
-    from boss_drp.prep.boss_arcs_to_traces import boss_arcs_to_traces
+    from boss_drp.prep.trace.boss_arcs_to_traces import boss_arcs_to_traces
 
 import functools
 import builtins
@@ -419,20 +419,29 @@ def postProcessFile(cfg, html_only=False):
     with PrintRedirector(logecho_wp):
         # Build Index
         if cfg.run_config.CCD in ['b1','b2']:
-            logecho_wp( f'SOS TOols htmlIndex -s {cfg.run_config.sosdir}')
+            logecho_wp( f'SOS Tools htmlIndex -s {cfg.run_config.sosdir}')
             build_combine_html(cfg.run_config.sosdir, force=False)
 
     if not html_only:
         if cfg.flavor.lower() == 'science' and cfg.run_config.plot:
+            logecho_wp( f'SOS Tools plot -m {cfg.run_config.MJD} -e {cfg.run_config.exposure} '+
+                        f"-o {os.getenv('OBSERVATORY').lower()} --ccd {cfg.run_config.CCD} "+
+                        '--ToOs --assigned '+ '--redo ' if cfg.run_config.redo else ''+
+                        '--dev ' if cfg.run_config.dev else ''+
+                        '--utah ' if cfg.run_config.utah else '')
+                       
+
             plot(cfg.run_config.MJD, cfg.run_config.exposure,
                 os.getenv('OBSERVATORY').lower(), cfg.run_config.CCD,
-                sos_dir = cfg.run_config.sosdir, mask_end = False, ToOs = False, assigned = True,
-                science = False, pdf = True)    
+                sos_dir = cfg.run_config.sosdir, mask_end = False, ToOs = True, assigned = True,
+                science = False, pdf = False)    
 
     if not html_only:
         flag_bad(cfg.run_config.MJD, sosdir=cfg.run_config.sosdir, 
                     exposure = cfg.run_config.exposure, obs = os.getenv('OBSERVATORY').upper(),
                     flavor = cfg.flavor.upper(), print_only = (not cfg.run_config.flag_bad))
+
+    #TODO: load ToO SN2 values from log to DB
 
     mm_hold = mm.check(prv=mm_hold, usage=True)
     return
@@ -486,7 +495,6 @@ def processNewBOSSFiles(worker, files):
     for file in files:
         splog.info("\n+++++++++++++++++++++++++++++++++++++++++++ \nprocessing new file: " + file)
 
-        #- Get platetype from header (missing=BOSS)
         try:
             hdr = getheader(file)
         except:
@@ -826,7 +834,7 @@ def SOS(CCD, exp=None, mjd=None, catchup=False, redoMode=False,systemd=False, no
             SOS_config.setup(CCD = CCD, mjd=mjd, exp=ex,
                              redo=redoMode, catchup=catchup, test=test, systemd=systemd,
                              no_gz=no_gz, nodb=nodb, no_reject=no_reject, sdssv_sn2=sdssv_sn2,
-                             arc2trace=arc2trace, forcea2t=forcea2t, sn2_15=sn2_15, #pause=pause, 
+                             arc2trace=arc2trace, forcea2t=forcea2t, sn2_15=sn2_15, 
                              clobber_fibermap = clobber_fibermap, utah=utah, bright_sn2=bright_sn2,
                              termverbose=termverbose, plot = plot, run_flag_bad = run_flag_bad)
             boss_drp.sos.cleanup_sos.check(force_unlock=unlock)

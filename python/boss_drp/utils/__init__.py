@@ -2,7 +2,7 @@
 from .match import match
 from .grep import grep
 from .get_lastline import get_lastline
-from .load_module import load_env
+from .load_env import load_env
 from .get_dirs import get_dirs
 from .mjd_match import mjd_match
 from .splog import send_email
@@ -16,3 +16,4 @@ from .retry import retry
 from .path_to_html import path_to_html
 from .HiddenPrints import HiddenPrints
 from .merge_ranges import merge_ranges
+from .get_dm import get_dm

@@ -5,7 +5,7 @@ from boss_drp.field.field_to_string import field_to_string
 from boss_drp.utils.cpbackup import cpbackup
 from boss_drp.utils.lock import lock, unlock
 from boss_drp.summary import summary_names, Summary_names
-from boss_drp.utils import jdate, retry
+from boss_drp.utils import jdate, retry, get_dm
 from boss_drp.utils.parquet.write import write_parquet
 from boss_drp.utils.parquet.schema import Schema
 
@@ -65,7 +65,6 @@ def std_hist(fratio, bs=0.015, xmin=-0.3, xmax=-0.2, filt='g', ax = None, run2d=
             popt, _ = curve_fit(gauss1, bin_centers, hist, p0=p0,maxfev=10000,
                                 bounds=([0, -np.inf, 1e-6], [np.inf, np.inf, np.inf]))
         except RuntimeError:
-            print('test')
             popt = [np.nan, np.nan, np.nan]
 
     label = 'Data' if run2d is None else f'Data {run2d}'
@@ -176,7 +175,7 @@ def update_spcalib_qa(fieldid, mjd, fit_g, fit_r, fit_i, ct_std, out_file, spall
                 date = datetime.utcnow().isoformat()
 
             schema = Schema()
-            schema.yanny_file = ptt.join(idlspec2d_dir, 'datamodel', 'spcalib_qa_dm.par')
+            schema.yanny_file = summary_names.spcalib_datamodel
             schema.datamodel_arrow_schema('EXT1')
             schema.datamodel_header_metadata('HDR0')
             splog.info(f'Writing to '+out_file)
@@ -217,9 +216,10 @@ def update_spcalib_qa(fieldid, mjd, fit_g, fit_r, fit_i, ct_std, out_file, spall
 
 
 def spcalib_qa(run2d=None, field=None, mjd=None, rerun=False,
-                catchup=False, nobkup=False, epoch=False, 
+                catchup=False, nobkup=False, epoch=False, datamodel=None,
                 boss_spectro_redux = None, outdir = None, to_fits=True, 
-                run2d_alt=None, boss_spectro_redux_alt=None, plot_only=False):
+                run2d_alt=None, boss_spectro_redux_alt=None, plot_only=False, 
+                generation='sdss5'):
     # log_folder = '.'
     # splog.open(ptt.join(log_folder, jdate.astype(str)+'.log'))
 
@@ -235,11 +235,10 @@ def spcalib_qa(run2d=None, field=None, mjd=None, rerun=False,
         os.environ['BOSS_SPECTRO_REDUX'] = boss_spectro_redux
     summary_names.build(os.getenv('BOSS_SPECTRO_REDUX'), run2d=run2d, epoch=epoch)
     boss_root = summary_names.outdir
+    summary_names.set_dm_gen(generation=generation, spcalib_datamodel = datamodel)
 
-    #out_fits = ptt.join(boss_root, f'{outname}.fits')
     out_file = ptt.join(boss_root, f'{outname}.parquet')
     spall_full_file = ptt.join(boss_root, f'spAll-{run2d}{flag}.parquet')
-#    spall_full_file = ptt.join(boss_root, f'spAll-{run2d}{flag}.fits.gz')
 
     if run2d_alt is not None:
         if boss_spectro_redux_alt is None:

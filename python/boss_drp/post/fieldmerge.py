@@ -1,20 +1,23 @@
 #!/usr/bin/env python3
+from __future__ import annotations
+
 from boss_drp.summary import Summary_names, summary_names, fieldlist_name
 from boss_drp.post.fieldmerge_tools import build_custom_fieldlist
 from boss_drp.post.fieldlist import fieldlist
 from boss_drp.field import field_to_string, Field, fieldgroup
-from boss_drp.utils import (merge_dm, get_lastline)
+from boss_drp.utils.merge_dm import merge_dm, write_fits
 from boss_drp.utils import match as wwhere
 from boss_drp.post import plot_sky_targets, plot_sky_locations
 from boss_drp.utils import specobjid, retry
 from boss_drp.utils.splog import splog
+from boss_drp.database import crossmatch
+from boss_drp.utils.targetflags_meta import hdr2ver, get_TargetingFlags_meta, card2survey
 
-from sdss_semaphore.targeting import TargetingFlags
 import traceback
-import argparse
+from pydl.pydlutils.yanny import read_table_yanny
 import sys
 import os.path as ptt
-from os import getenv, makedirs, remove, rename
+from os import getenv, makedirs, remove,  replace
 import numpy as np
 from astropy.io import fits
 from astropy.table import (Table, Column, vstack, join,
@@ -24,9 +27,9 @@ from pydl.pydlutils.spheregroup import spheregroup
 import time
 from datetime import timedelta, datetime
 import warnings
-from glob import glob
 import gc
 import shutil
+from pathlib import Path
 
 run2d_warn = True
 
@@ -102,7 +105,7 @@ def read_xcsao(field_class, spAll_colnames):#sp1d_dir, field, mjd, spAll):
         XCSAO_tab = None
     return(XCSAO_tab)
 
-def read_fibermap(field_class, allsky=False):
+def read_spField_fibermap(field_class, allsky=False):
     spfieldfile = ptt.join(field_class.dir(),
             'spField-'+field_class.field+'-'+field_class.mjd+'.fits')
     if allsky is True:
@@ -140,22 +143,19 @@ def read_fibermap(field_class, allsky=False):
             fibermap.add_column(hp, name = 'HEALPIX')
             fibermap.add_column(np.floor(fibermap['HEALPIX']/1000).astype(int), name = 'HEALPIXGRP')
 
-            if 'CATALOGID_V0' not in fibermap.colnames:
-                fibermap.add_column(-999, name = 'CATALOGID_V0')
-                fibermap.add_column(-999, name = 'CATALOGID_V0P5')
-                fibermap.add_column(-999, name = 'CATALOGID_V1')
-                catid = fibermap['CATALOGID']
-                cv0   = fibermap['CATALOGID_V0']
-                cv0p5 = fibermap['CATALOGID_V0P5']
-                cv1   = fibermap['CATALOGID_V1']
-                iv0   = np.where(wwhere(fibermap['CATVERSION'].data.astype(str),'0.0*'))[0]
-                iv0p1 = np.where(wwhere(fibermap['CATVERSION'].data.astype(str),'0.1*'))[0]
-                iv0p5 = np.where(wwhere(fibermap['CATVERSION'].data.astype(str),'0.5*'))[0]
-                iv1   = np.where(wwhere(fibermap['CATVERSION'].data.astype(str),'1.*'))[0]
-                cv0[iv0]     = catid[iv0]
-                cv0[iv0p1]   = catid[iv0p1]
-                cv0p5[iv0p5] = catid[iv0p5]
-                cv1[iv1]     = cv1[iv1]
+            catid = fibermap['CATALOGID']
+            if crossmatch.mapping is None:
+                crossmatch.load()
+            for name, _ in crossmatch.mapping.items():
+                title =  f'CATALOGID_{name}'
+                if title.upper() in fibermap.colnames:
+                    continue
+                fibermap.add_column(-999, name = title)
+                for label in crossmatch.name2version(name):
+                    idx_v = np.where(wwhere(fibermap['CATVERSION'].data.astype(str),label))[0]
+                    cid_col = fibermap[title]
+                    cid_col[idx_v] = catid[idx_v]
+                    fibermap[title] = cid_col
 
             HEALPIX_PATH = np.char.add(np.char.add('$MWM_HEALPIX/', np.asarray(fibermap['HEALPIXGRP']).astype(str)),'/')
             HEALPIX_PATH = np.char.add(np.char.add(HEALPIX_PATH, np.asarray(fibermap['HEALPIX']).astype(str)),'/boss/')
@@ -265,7 +265,7 @@ def oneField(row, field, mjd, skip_line=False, include_bad=False, legacy=False, 
     zans = None
     if spAll is None:
         zans = read_zans(field_class)
-        spAll = read_fibermap(field_class,allsky=allsky)#field_dir, field, mjd, epoch=epoch, allsky=allsky)
+        spAll = read_spField_fibermap(field_class,allsky=allsky)
         if len(spAll) == 0:
             spAll = None
             
@@ -292,11 +292,11 @@ def oneField(row, field, mjd, skip_line=False, include_bad=False, legacy=False, 
             if zans is None:
                 return ({'spall':None, 'spline': None}, fnames)
             for col in zans.colnames:
-                if col == 'TARGET_INDEX':
+                if col == 'SDSS_ID': #'TARGET_INDEX':
                     continue
                 if col in spAll.colnames:
                     zans.remove_column(col)
-            spAll = join(spAll,zans,keys='TARGET_INDEX', join_type='left')
+            spAll = join(spAll,zans,keys='SDSS_ID', join_type='left')
 
         if spAll is not None:
             if len(spAll) > 0:
@@ -483,21 +483,26 @@ def fieldmerge(run2d=getenv('RUN2D'), indir= getenv('BOSS_SPECTRO_REDUX'),
                mjd=None, programs=None, clobber=False, dev=False,
                datamodel=None, line_datamodel=None, verbose=False, epoch =False, outroot=None,
                logfile=None, remerge_fmjd=None, remerge_mjd=None, merge_only=False, limit=None,
-               custom=None, allsky=False, run1d=None, bkup=False, mjdstart=None, **kwargs):
-               
-    try:
-        SDSSC2BV = TargetingFlags.meta['SDSSC2BV']
-    except:
-        SDSSC2BV = '1'
+               custom=None, allsky=False, run1d=None, bkup=False, mjdstart=None, 
+               generation='sdss5', **kwargs):
+
+    
     if field is not None:
         field = field_to_string(field)
     if mjd is not None:
         mjd = str(mjd)
+
+    summary_names.set_dm_gen(generation=generation, datamodel=datamodel, 
+                             line_datamodel=line_datamodel)
+
+    _SDSSC2BV = hdr2ver(merge_dm(ext='Primary', hdr={}, dm=summary_names.datamodel, verbose=False).header)
+    SDSSC2BV = {}
+    for card in SDSSC2BV.keys():
+        survey = card2survey(card)
         
-    if datamodel is not None:
-        summary_names.datamodel = datamodel
-    if line_datamodel is not None:
-        summary_names.line_datamodel = line_datamodel
+        if survey:
+            _ver,_,opts = get_TargetingFlags_meta(survey=survey)
+            SDSSC2BV[opts.get('VER_NAME','SDSSC2BV')] = _ver
 
     fieldlist_name.build(indir, run2d, epoch=epoch, custom_name=custom)
     fieldlist_parquet = fieldlist_name.parquet
@@ -569,7 +574,7 @@ def fieldmerge(run2d=getenv('RUN2D'), indir= getenv('BOSS_SPECTRO_REDUX'),
             splog.log('ERROR: '+ptt.basename(fieldlist_file)+' is required (Running Now)')
             flist = fieldlist(create=True, topdir=indir, run2d=[run2d], run1d=[getenv('RUN1D')],
                              outdir=None, legacy=legacy, custom=custom, basehtml=None, epoch=epoch,
-                             logfile=fmlog, noplot=True, return_tab = True)
+                             logfile=fmlog, noplot=True, return_tab = True, generation=generation)
     else:
         flist = build_custom_fieldlist(indir, fieldgroup(custom, custom=True), run2d, run1d)
 
@@ -811,7 +816,7 @@ def fieldmerge(run2d=getenv('RUN2D'), indir= getenv('BOSS_SPECTRO_REDUX'),
             fnames.line_datamodel = summary_names.line_datamodel
             write_spAll(onefield['spall'].copy(), onefield['spline'].copy(), None,
                         run2d, fnames, verbose=verbose, clobber=clobber, silent=True,
-                        SDSSC2BV = SDSSC2BV)
+                        SDSSC2BV = SDSSC2BV, fieldlvl = True)
 
         onefield['spall']['SPECPRIMARY'] = -1
         if not skip_line:
@@ -905,20 +910,19 @@ def fieldmerge(run2d=getenv('RUN2D'), indir= getenv('BOSS_SPECTRO_REDUX'),
             splog.info('Creating spAll-lite Table')
             mr = len(spAll)
 
+            try:
+                map_cols = read_table_yanny(fnames.datamodel, 'MAPPING')
+            except:
+                column_names = ['spAllColumn','spLiteColumn','numeric','nullval']
+                column_types = ['S80','S80','int32','float64']
+                map_cols = Table(names=column_names, dtype=column_types)
 
-
-            for col in ['ASSIGNED','ON_TARGET','VALID','DECOLLIDED', 'TOO','CARTON_TO_TARGET_PK']:
-                if col not in spAll.columns:
-                    splog.info(f'{col} missing from spAll')
-                    spAll[col] = '-999'
-            for col in ['MOON_DIST','MOON_PHASE','DELTA_RA_LIST','DELTA_DEC_LIST']:
-                if col not in spAll.columns:
-                    splog.info(f'{col} missing from spAll')
-                    spAll[col] = 'nan'
-
-            spAll_lite = spAll['ASSIGNED','ON_TARGET','VALID','DECOLLIDED', 'TOO',
-                               'MOON_DIST','MOON_PHASE','CARTON_TO_TARGET_PK',
-                               'DELTA_RA_LIST','DELTA_DEC_LIST'].copy()
+            for col in map_cols:
+                if col['spAllColumn'] not in spAll.columns:
+                    splog.info(f"{col['spAllColumn']} missing from spAll")
+                    spAll[col['spAllColumn']] = col['nullval']
+            cols = list(map_cols['spAllColumn'].data.astype(str))
+            spAll_lite = spAll[cols].copy()
             errors = {}
             counter_step = 100000
             for i in range(mr):
@@ -927,8 +931,8 @@ def fieldmerge(run2d=getenv('RUN2D'), indir= getenv('BOSS_SPECTRO_REDUX'),
                         splog.info(f'Re-Formatting arrays in spAll-lite rows: {i+1} - {i+counter_step} (of {mr})')
                     else:
                         splog.info(f'Re-Formatting arrays in spAll-lite rows: {i+1} - {mr} (of {mr})')
-                        
-                for col in ['ASSIGNED','ON_TARGET','VALID','DECOLLIDED','TOO','CARTON_TO_TARGET_PK']:
+
+                for col in map_cols[map_cols['numeric'] == 0]['spAllColumn']:
                     try:
                         if col in ['CARTON_TO_TARGET_PK']:
                             spAll_lite[col][i] = str(int(np.asarray(spAll[col][i].split())[0]))
@@ -950,7 +954,7 @@ def fieldmerge(run2d=getenv('RUN2D'), indir= getenv('BOSS_SPECTRO_REDUX'),
                         spAll_lite[col][i] = '0'
                 with warnings.catch_warnings():
                     warnings.filterwarnings(action='ignore', message='Mean of empty slice')
-                    for col in ['MOON_DIST','MOON_PHASE','DELTA_RA_LIST','DELTA_DEC_LIST']:
+                    for col in map_cols[map_cols['numeric'] == 1]['spAllColumn']:
                         try:
                             temp = np.nanmean(np.asarray(spAll[col][i].split()).astype(float))
                             column_dtype = spAll_lite[col].dtype
@@ -984,7 +988,7 @@ def fieldmerge(run2d=getenv('RUN2D'), indir= getenv('BOSS_SPECTRO_REDUX'),
                 for er in errors:
                     splog.warning(f'{er}: {errors[er]} rows')
                 splog.warning('----------------------')
-            for col in ['ASSIGNED','ON_TARGET','VALID','DECOLLIDED','TOO','CARTON_TO_TARGET_PK']:
+            for col in map_cols[map_cols['numeric'] == 0]['spAllColumn']:
                 spAll_lite[col].fill_value = -999
                 try:
                     spAll_lite[col] = spAll_lite[col].astype(int)
@@ -998,13 +1002,10 @@ def fieldmerge(run2d=getenv('RUN2D'), indir= getenv('BOSS_SPECTRO_REDUX'),
                     column_data = None
                     del column_data
 
-            spAll_lite.rename_column('DELTA_RA_LIST', 'DELTA_RA')
-            spAll_lite.rename_column('DELTA_DEC_LIST', 'DELTA_DEC')
+            for col in map_cols['spAllColumn']:
+                spAll_lite.rename_column(col, map_cols[map_cols['spAllColumn'] == col]['spLiteColumn'][0])
 
-            for col in ['CARTON_TO_TARGET_PK']:
-                spAll_lite[col] = spAll_lite[col].astype(int)
-
-            for col in ['MOON_DIST','MOON_PHASE','DELTA_RA','DELTA_DEC']:
+            for col in map_cols[map_cols['numeric'] == 1]['spLiteColumn']:
                 try:
                     spAll_lite[col] = spAll_lite[col].astype(float)
                 except TypeError as e:
@@ -1056,111 +1057,150 @@ def fieldmerge(run2d=getenv('RUN2D'), indir= getenv('BOSS_SPECTRO_REDUX'),
 
 
 def write_spAll(spAll, spline, spAll_lite, run2d, fnames,
-                verbose=False, clobber=False, silent=False,
-                SDSSC2BV = '', bkup = False):
+                verbose=False, clobber=False, silent=False, fieldlvl = False,
+                SDSSC2BV={}, bkup=False, backend='fitsio', chunk_rows=10000):
+    """Write spAll, spAll-lite, and spAllLine with bounded intermediate lifetimes.
 
-    drop_cols = None
-    date = time.ctime()
-    exists = ptt.exists(fnames.spAllfile) if not clobber else False
-    if spAll is None: return
-    if bkup:
-        if ptt.exists(fnames.spAllfile):
+    The full prepared table is reused to build the lite table when newly
+    written; otherwise the existing full FITS table is read from disk.
+    """
+    if spAll is None:
+        return
+
+    full_path = Path(fnames.spAllfile)
+    lite_path = Path(fnames.spAlllitefile)
+    line_path = Path(fnames.splinefile)
+    temp_full = Path(fnames.temp.spAllfile)
+    temp_lite = Path(fnames.temp.spAlllitefile)
+    temp_line = Path(fnames.temp.splinefile)
+
+    if bkup and full_path.exists():
+        try:
+            date_str = datetime.strptime(
+                fits.getheader(full_path, 0)['DATE'], '%c'
+            ).isoformat()
+        except (OSError, KeyError, ValueError, TypeError):
+            date_str = (datetime.now() - timedelta(days=1)).isoformat()
+        fnames.bk.set(flag=date_str)
+        fnames.bk.mkdir()
+        for src, dst in ((full_path, Path(fnames.bk.spAllfile)),
+                         (lite_path, Path(fnames.bk.spAlllitefile)),
+                         (line_path, Path(fnames.bk.splinefile))):
+            if src.exists() and not dst.exists():
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(src, dst)
+
+    need_full = clobber or not full_path.exists()
+    need_lite = spAll_lite is not None and (clobber or not lite_path.exists())
+    need_line = spline is not None and (clobber or not line_path.exists())
+
+    if fieldlvl:
+        hidewarning_cols = ['SPECPRIMARY','SPECBOSS','BOSS_SPECOBJ_ID','NSPECOBS']
+    else:
+        hidewarning_cols = []
+
+    def primary(dm, *, with_sdssc2bv):
+        try:
+            now = datetime.now(datetime.UTC)
+        except:
+            now = datetime.utcnow()
+        update = now.strftime("%Y-%m-%dT%H:%M:%S")
+        hdr = {'RUN2D': run2d, 'Date': update}
+        if with_sdssc2bv:
+            for card, val in SDSSC2BV.items():
+                hdr[card] = val
+        return merge_dm(ext='Primary', hdr=hdr, dm=dm, verbose=verbose)
+
+    def save(temp, dest, primary_model, data_model):
+        temp.parent.mkdir(parents=True, exist_ok=True)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        write_fits(temp, [primary_model, data_model], backend=backend,
+                   overwrite=True, checksum=True, chunk_rows=chunk_rows)
+        replace(temp, dest)
+
+    full_model = None
+    try:
+        if need_full:
+            splog.info('Formatting spAll table')
+            full_model = merge_dm(table=spAll, ext='SPALL', name='SPALL',
+                                  dm=fnames.datamodel, verbose=verbose,
+                                  hidewarning_cols=hidewarning_cols)
+            full_primary = primary(fnames.datamodel, with_sdssc2bv=True)
             try:
-                bkup_str = datetime.strptime(fits.getheader(fnames.spAllfile,0)['DATE'],'%c').isoformat()
-            except:
-                bkup_str = (datetime.now() - timedelta(days=1)).isoformat()
-            fnames.bk.set(flag = bkup_str)
-            fnames.bk.mkdir()
-            if not ptt.exists(fnames.bk.spAllfile):
-                shutil.copy2(fnames.spAllfile,fnames.bk.spAllfile)
-                shutil.copy2(fnames.spAlllitefile,fnames.bk.spAlllitefile)
-                shutil.copy2(fnames.splinefile,fnames.bk.splinefile)
+                splog.log(f'Writing {full_path}')
+                save(temp_full, full_path, full_primary, full_model)
+            finally:
+                del full_primary
+                gc.collect()
+        elif not silent:
+            splog.log(f'Skipping {full_path} (exists)')
 
-    
-    if not exists:
-        hdul = merge_dm(ext = 'Primary', hdr = {'RUN2D':run2d,
-                                                'Date':time.ctime(),
-                                                'SDSSC2BV': SDSSC2BV},
-                        dm = fnames.datamodel, verbose=verbose)
-        splog.info('Formatting spAll table')
-        spAll = merge_dm(table=spAll, ext = 'SPALL', name = 'SPALL', dm = fnames.datamodel,
-                         drop_cols=drop_cols, verbose=verbose)
-        makedirs(ptt.dirname(fnames.spAllfile), exist_ok=True)
-        splog.log('Writing '+fnames.spAllfile)
-        hdul.add_checksum()
-        spAll.add_checksum()
-        fits.HDUList([hdul,spAll]).writeto(fnames.temp.spAllfile,
-                                           overwrite=True, checksum=False)
-        hdul = None
-        del spAll
-        gc.collect()
-        if spAll_lite is not None:
-            #spAll = Table(spAll.data)
-            spAll = Table.read(fnames.temp.spAllfile)
-            for col in spAll_lite.colnames:
-                try:
-                    spAll.remove_column(col)
-                except Exception as e:
-                    if col in ['DELTA_RA', 'DELTA_DEC']:
-                        continue
-                    splog.warning(f'{col} {type(e).__name__}: {e}')
-                    pass
-            spAll = hstack([spAll, spAll_lite], join_type = 'exact')
-            spAll_lite = 1
-        else:
-            spAll = None
-        gc.collect()
-    elif not silent:
-        splog.log('Skipping '+fnames.spAllfile+' (exists)')
-    if spAll_lite is not None:
-        exists = ptt.exists(fnames.spAlllitefile) if not clobber else False
-        if not exists:
-            makedirs(ptt.dirname(fnames.spAlllitefile), exist_ok=True)
-            hdul_lite = merge_dm(ext = 'Primary', hdr = {'RUN2D':run2d,
-                                                         'Date':time.ctime(),
-                                                         'SDSSC2BV': SDSSC2BV},
-                                 dm = fnames.datamodel,verbose=verbose)
+        if need_lite:
             splog.info('Formatting spAll-lite table')
-            spAll = merge_dm(table=spAll, ext = 'SPALL_lite', name = 'SPALL', dm = fnames.datamodel,
-                                  drop_cols=drop_cols, verbose=verbose)
-            splog.log('Writing '+fnames.spAlllitefile)
-            fits.HDUList([hdul_lite, spAll]).writeto(fnames.temp.spAlllitefile,
-                                                          overwrite=True, checksum=True)
-            del hdul_lite, spAll_lite
-            gc.collect()
-        elif not silent:
-            splog.log('Skipping '+fnames.spAlllitefile+' (exists)')
-    if spline is not None:
-        exists = ptt.exists(fnames.splinefile) if not clobber else False
-        if not exists:
-            makedirs(ptt.dirname(fnames.splinefile), exist_ok=True)
-            hdul_line = merge_dm(ext = 'Primary', hdr = {'RUN2D':run2d,'Date':time.ctime()},
-                                 dm = fnames.line_datamodel, verbose=verbose)
+            if full_model is not None:
+                full_table = full_model.table
+            else:
+                full_table = Table.read(full_path, hdu='SPALL')
+
+            lite_table = None
+            lite_model = None
+            lite_primary = None
+            try:
+                # Selecting columns creates a new Table container but typically
+                # shares column buffers until hstack constructs the output.
+                replacing = set(spAll_lite.colnames)
+                keep = [col for col in full_table.colnames if col not in replacing]
+                for col in replacing - set(full_table.colnames):
+                    if col not in ('DELTA_RA', 'DELTA_DEC'):
+                        splog.warning(f'{col} not present in full spAll table')
+                base = full_table[keep]
+                try:
+                    lite_table = hstack([base, spAll_lite], join_type='exact')
+                finally:
+                    del base
+                # Release the prepared full model before formatting lite.
+                # The hstack result now owns its combined columns.
+                if full_model is not None:
+                    full_model = None
+                    gc.collect()
+                if full_table is not spAll:
+                    del full_table
+                gc.collect()
+
+                lite_model = merge_dm(table=lite_table, ext='SPALL_lite',
+                                      name='SPALL', dm=fnames.datamodel,
+                                      verbose=verbose, hidewarning_cols=hidewarning_cols)
+                del lite_table
+                lite_table = None
+                gc.collect()
+                lite_primary = primary(fnames.datamodel, with_sdssc2bv=True)
+                splog.log(f'Writing {lite_path}')
+                save(temp_lite, lite_path, lite_primary, lite_model)
+            finally:
+                lite_table = None
+                lite_model = None
+                lite_primary = None
+                gc.collect()
+        elif spAll_lite is not None and not silent:
+            splog.log(f'Skipping {lite_path} (exists)')
+    finally:
+        full_model = None
+        gc.collect()
+
+    if need_line:
+        line_model = None
+        line_primary = None
+        try:
             splog.info('Formatting spAllLine table')
-            spline = merge_dm(table=spline, ext = 'spZline', name = 'SPLINE', dm = fnames.line_datamodel,
-                              drop_cols=drop_cols, verbose=verbose)
-            splog.log('Writing '+fnames.splinefile)
-            fits.HDUList([hdul_line,spline]).writeto(fnames.temp.splinefile,
-                                                     overwrite=True, checksum=True)
-            del hdul_line, spline
+            line_model = merge_dm(table=spline, ext='spZline', name='SPLINE',
+                                  dm=fnames.line_datamodel, verbose=verbose)
+            line_primary = primary(fnames.line_datamodel, with_sdssc2bv=False)
+            splog.log(f'Writing {line_path}')
+            save(temp_line, line_path, line_primary, line_model)
+        finally:
+            line_model = None
+            line_primary = None
             gc.collect()
-        elif not silent:
-            splog.log('Skipping '+fnames.splinefile+' (exists)')
-
-    try:
-        rename(fnames.temp.spAllfile,fnames.spAllfile)
-    except:
-        pass
-    try:
-        rename(fnames.temp.spAlllitefile,fnames.spAlllitefile)
-    except:
-        pass
-    try:
-        rename(fnames.temp.splinefile,fnames.splinefile)
-    except:
-        pass
-
-    #spAll.write(spAlldatfile, format='ascii.fixed_width_two_line')
-    
-    return
+    elif spline is not None and not silent:
+        splog.log(f'Skipping {line_path} (exists)')
     
