@@ -1,5 +1,6 @@
 from boss_drp.post.build_target_summary import build_table_from_fits, compute_hashes
 from boss_drp.post.fieldmerge_tools.spAll2lite import spAll_toLite
+from boss_drp.utils.targetflags_meta import hdr2ver, card2col
 from functools import partial
 from boss_drp.utils.parquet.schema import Schema
 from boss_drp.summary import summary_names
@@ -31,7 +32,10 @@ def master_toparquet():
     spAll_fits = Path(os.getenv('BOSS_SPECTRO_REDUX'))/'summary'/'daily','spAll-master.fits.gz'
     spAll_fits_hashes = compute_hashes([spAll_fits])
     table, hdr = build_table_from_fits(spAll_fits)
-    meta_spall = {'SDSSC2BV':hdr['SDSSC2BV'], 'Date':time.ctime(),'RUN2D':run2d, 
+
+    targv = hdr2ver
+    
+    meta_spall = targv |  {'Date':time.ctime(),'RUN2D':run2d, 
                             "fits_hashes": json.dumps(spAll_fits_hashes)}
     mjd = max(table['MJD'])
     modifier = partial(spAll_toLite, spLite_schema=spLite_schema)
