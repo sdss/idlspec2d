@@ -38,31 +38,31 @@ typedef struct{
     char Column[80];
     char type[2];
     char unit[6];
+    char ucd[80];
     char null[5];
     char description[80];
 }EXT1;
 
-EXT1    FIELD               K    ""        0     "SDSS FieldID (plateID for plate era data)"
-EXT1    MJD                 K    ""        0     "Modified Julian date of observation"
-EXT1    TARGET_INDEX        K    ""        -1    "Target Index (1 to number of targets)"
-EXT1    CATALOGID           K    ""        -999  "SDSS-V CatalogID used in naming"
-EXT1    SDSS_ID              K    ""        -999  "Unified SDSS Target Identifier"
-EXT1    OBS                 A    ""        ""    "Observatory"
-EXT1    LINENAME            A    ""        ""    "Line name"
-EXT1    LINEWAVE            D    "AA"      ""    "Catalog wavelength of line in vacuum Angstroms"
-EXT1    LINEZ               E    ""        ""    "Redshift"
-EXT1    LINEZ_ERR           E    ""        ""    "Redshift error (negative for invalid fit)"
-EXT1    LINESIGMA           E    "km/s"    ""    "Gaussian width in km/sec"
-EXT1    LINESIGMA_ERR       E    ""        ""    "Gaussian width error (<0 for invalid fit)"
-EXT1    LINEAREA            E    ""        ""    "Area in gaussian fit [(flux-units) * Ang]"
-EXT1    LINEAREA_ERR        E    ""        ""    "Flux error (negative for invalid fit)"
-EXT1    LINEEW              E    "AA"      ""    "equivalent width"
-EXT1    LINEEW_ERR          E    "AA"      ""    "Equivalent width error (<0 for invalid fit)"
-EXT1    LINECONTLEVEL       E    ""        ""    "Continuum level at line center"
-EXT1    LINECONTLEVEL_ERR   E    ""        ""    "Error in continuum level at line center"
-EXT1    LINENPIXLEFT        J    ""        -1     "Npixels to -3 sigma with INVVAR > 0"
-EXT1    LINENPIXRIGHT       J    ""        -1     "Npixels to +3 sigma with INVVAR > 0"
-EXT1    LINEDOF             E    ""        ""    "DOF in fit"
-EXT1    LINECHI2            E    ""        ""    "chi2 for all points in 3 sigma of line center"
-
+EXT1    FIELD               K    ""        "meta.id;obs.field"                   0     "SDSS FieldID (plateID for plate era data)"
+EXT1    MJD                 K    ""        "time.epoch"                          0     "Modified Julian date of observation"
+EXT1    TARGET_INDEX        K    ""        "meta.id"                             -1    "Target Index (1 to number of targets)"
+EXT1    CATALOGID           K    ""        "meta.id"                             -999  "SDSS-V CatalogID used in naming"
+EXT1    SDSS_ID             K    ""        "meta.id"                             -999  "Unified SDSS Target Identifier"
+EXT1    OBS                 A    ""        "meta.id;instr.obsty"                 ""    "Observatory"
+EXT1    LINENAME            A    ""        "meta.id;em.line"                    ""    "Line name"
+EXT1    LINEWAVE            D    "AA"      "em.wl;em.line"                      ""    "Catalog wavelength of line in vacuum Angstroms"
+EXT1    LINEZ               E    ""        "src.redshift;em.line"               ""    "Redshift"
+EXT1    LINEZ_ERR           E    ""        "stat.error;src.redshift;em.line"    ""    "Redshift error (negative for invalid fit)"
+EXT1    LINESIGMA           E    "km/s"    "spect.line.width"                   ""    "Gaussian width in km/sec"
+EXT1    LINESIGMA_ERR       E    ""        "stat.error;spect.line.width"        ""    "Gaussian width error (<0 for invalid fit)"
+EXT1    LINEAREA            E    ""        "spect.line.intensity"               ""    "Area in gaussian fit [(flux-units) * Ang]"
+EXT1    LINEAREA_ERR        E    ""        "stat.error;spect.line.intensity"    ""    "Flux error (negative for invalid fit)"
+EXT1    LINEEW              E    "AA"      "spect.line.eqWidth"                 ""    "equivalent width"
+EXT1    LINEEW_ERR          E    "AA"      "stat.error;spect.line.eqWidth"      ""    "Equivalent width error (<0 for invalid fit)"
+EXT1    LINECONTLEVEL       E    ""        "spect.continuum"                    ""    "Continuum level at line center"
+EXT1    LINECONTLEVEL_ERR   E    ""        "stat.error;spect.continuum"         ""    "Error in continuum level at line center"
+EXT1    LINENPIXLEFT        J    ""        "meta.number"                        -1    "Npixels to -3 sigma with INVVAR > 0"
+EXT1    LINENPIXRIGHT       J    ""        "meta.number"                        -1    "Npixels to +3 sigma with INVVAR > 0"
+EXT1    LINEDOF             E    ""        "stat.fit.dof"                       ""    "DOF in fit"
+EXT1    LINECHI2            E    ""        "stat.fit.chi2"                      ""    "chi2 for all points in 3 sigma of line center"
 

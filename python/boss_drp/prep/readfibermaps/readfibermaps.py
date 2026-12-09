@@ -4,7 +4,8 @@ from boss_drp.field.generations import generations
 from boss_drp.utils.splog import splog, splog_name
 from boss_drp.field import field_to_string
 from boss_drp.utils import match as wwhere
-from boss_drp.utils import (merge_dm, load_env, HiddenPrints)
+from boss_drp.utils import (HiddenPrints, get_dm)
+from boss_drp.utils.merge_dm import merge_dm, to_astropy_hdu
 from boss_drp.prep.readfibermaps.db_tools import *
 try:
     from boss_drp.prep.GetconfSummary import find_confSummary, find_plPlugMapM
@@ -26,6 +27,7 @@ from time import sleep
 from pydl.pydlutils.yanny import read_table_yanny, yanny
 from pydl.pydlutils import sdss
 from pydl import uniq
+from datetime import datetime
 
 if not MOUNTAIN:
     try:
@@ -37,24 +39,21 @@ if not MOUNTAIN:
         splog.info('ERROR: dustmaps is not installed')
     
     try:
-        from sdssdb.peewee.sdss5db.targetdb import database
         import sdssdb
         splog.add_external_handlers(sdssdb.log.name)
-        test = database.set_profile(database_profile)
-
-        if not test:
-            splog.info('WARNING: No SDSSDB access - Defaulting to no_db')
-            no_db_poss = True
-        else:
-            SDSSDBVersion = os.getenv('SDSSDB_VER',None)
-            if SDSSDBVersion is None:
-                SDSSDBVersion=sdssdb.__version__
-    except:
+        from boss_drp.database import orm
+        SDSSDBVersion = os.getenv('SDSSDB_VER',None)
+        if SDSSDBVersion is None:
+            SDSSDBVersion=sdssdb.__version__
+        no_db_poss = False
+    except ModuleNotFoundError:
         splog.info('WARNING: No SDSSDB access - Defaulting to no_db')
         no_db_poss = True
+        orm = None
+        sdssdb = None
+        SDSSDBVersion = 'N/A'
     else:
         no_db_poss = False
-    from sdss_semaphore.targeting import TargetingFlags
     try:
         from  sdss_semaphore.targeting import logger as sem_log
         splog.add_external_handlers(sem_log.name)
@@ -74,7 +73,7 @@ except:
 
 def readfibermaps(spplan2d=None, topdir=None, clobber=False, SOS=False, no_db=False, fast=False,
                   datamodel = None, SOS_opts=None, release = 'sdsswork', remote = False,
-                  logger=None, V_TARG='*'):
+                  logger=None, V_TARG='*', gaia_dr4=False):
     args = {'spplan2d':spplan2d, 'topdir':topdir, 'clobber':clobber,
           'SOS':SOS, 'no_db':no_db, 'fast':fast, 'datamodel': datamodel,
           'SOS_opts':SOS_opts, 'release': release, 'remote': remote,
@@ -84,8 +83,6 @@ def readfibermaps(spplan2d=None, topdir=None, clobber=False, SOS=False, no_db=Fa
     no_remote = not remote
     legacy=plates=fps=False
     if SOS is False:
-        if datamodel is None:
-            datamodel = ptt.join(idlspec2d_dir, 'datamodel', 'spfibermap_dm.par')
         if not ptt.exists(spplan2d):
             splog.info('spplan2d file '+spplan2d+' does not exists')
             exit()
@@ -106,11 +103,11 @@ def readfibermaps(spplan2d=None, topdir=None, clobber=False, SOS=False, no_db=Fa
         else:
             fps = True
         spFibermap = 'spfibermap-'+field_to_string(field)+'-'+str(mjd)+'.fits'
+        generation=generations.find_generation(fieldid=field,latest=True)
+        datamodel = get_dm('spfibermap_dm.par', generation=generation, path=datamodel)
 
     else:
         if not ptt.exists(topdir): os.makedirs(topdir, exist_ok=True)
-        if datamodel is None:
-            datamodel = ptt.join(idlspec2d_dir, 'datamodel', 'spfibermap_SOS_dm.par')
 
         fibermap_files = [SOS_opts['confSummary']]
 
@@ -136,7 +133,10 @@ def readfibermaps(spplan2d=None, topdir=None, clobber=False, SOS=False, no_db=Fa
             mjd = SOS_opts['mjd']
         spplan2d = 'SOS'
         ccd = SOS_opts['ccd']
-        
+
+        generation=generations.find_generation(fieldid=field,latest=True)
+        datamodel = get_dm('spfibermap_SOS_dm.par',generation = generation, path=datamodel)
+
         plan = Table(names = ('confid', 'fieldid', 'mjd', 'mapname', 'exptime'), dtype=(object, object, int, object, object ))
 
         spFibermap = 'spfibermap-'+field_to_string(field)+'-'+str(mjd)+'-'+ccd+'.fits'
@@ -172,23 +172,35 @@ def readfibermaps(spplan2d=None, topdir=None, clobber=False, SOS=False, no_db=Fa
         except:
             clobber = True
             
-    if not clobber:
-        if (ptt.exists(ptt.join(topdir, spFibermap))):
-            try:
-                summary = Table(fits.getdata(ptt.join(topdir, spFibermap),'SUMMARY'))
-                for col in summary.colnames:
-                    summary[col] = summary[col].astype(object)
-            except:
-                splog.info('Failure reading SUMMARY from '+ptt.join(topdir, spFibermap))
-                summary = merge_dm(ext = 'Summary', name = 'Summary', hdr=None, table = None, dm = datamodel)
-                summary = Table(summary.data)
-        else:
-            summary = merge_dm(ext = 'Summary', name = 'Summary', hdr=None, table = None, dm = datamodel)
-            summary = Table(summary.data)
-    else:
-        summary = merge_dm(ext = 'Summary', name = 'Summary', hdr=None, table = None, dm = datamodel)
-        summary = Table(summary.data)
+    fibermap_file = ptt.join(topdir, spFibermap)
+
+    summary = None
     
+    if not clobber and ptt.exists(fibermap_file):
+        try:
+            summary = Table.read(fibermap_file, hdu='SUMMARY')
+
+            for col in summary.colnames:
+                summary[col] = summary[col].astype(object)
+
+        except Exception as e:
+            splog.warning(
+                f'Failure reading SUMMARY from {fibermap_file}: {e}'
+            )
+
+    if summary is None:
+        summary = merge_dm(
+            ext='Summary',
+            name='Summary',
+            hdr=None,
+            table=None,
+            dm=datamodel,
+            warn_missing = False,
+        ).table
+
+    if not no_db:
+        orm.swap(obs=obs, field=field, MJD=mjd)
+        orm.targetdb.database.set_profile(database_profile)
 
     plans = []
     hdul = None
@@ -211,8 +223,9 @@ def readfibermaps(spplan2d=None, topdir=None, clobber=False, SOS=False, no_db=Fa
 
      
         if clobber is False:
-            #display(summary)
-            if ptt.basename(fibermap_file) in summary['EXTNAME'].data:#.decode():
+            # summary.pprint_all()
+            EXTNAME = ptt.basename(fibermap_file)
+            if (EXTNAME in summary['EXTNAME'].data) or (EXTNAME.encode() in summary['EXTNAME'].data):#.decode():
                 splog.info(ptt.basename(fibermap_file)+' is previously run')
                 continue
             else:
@@ -224,14 +237,32 @@ def readfibermaps(spplan2d=None, topdir=None, clobber=False, SOS=False, no_db=Fa
         fibermap, hdr = buildfibermap(fibermap_file, run2d, obs, field, mjd, exptime = row['exptime'],
                                       fast=fast, fps=fps, plates=plates, legacy=legacy, SOS=SOS,
                                       no_db=no_db, indir = ptt.dirname(fibermap_file), release=release,
-                                      no_remote=no_remote, V_TARG=V_TARG)
+                                      no_remote=no_remote, V_TARG=V_TARG, gaia_dr4=gaia_dr4)
         
         if hdul is None:
             if (clobber) or (not ptt.exists(ptt.join(topdir, spFibermap))):
-                hdu = merge_dm(ext = 'Primary', hdr = {'FIELD':field,'MJD':mjd, 'OBS':obs,'SPPLAN2D':ptt.basename(spplan2d),
-                                                        'FPS':fps, 'Plate':plates,'Legacy':legacy }, dm = datamodel)
-                
-                hdul = fits.HDUList([hdu])
+                try:
+                    now = datetime.now(datetime.UTC)
+                except:
+                    now = datetime.utcnow()
+                update = now.strftime("%Y-%m-%dT%H:%M:%S")
+                primary = merge_dm(
+                    ext='Primary',
+                    hdr={
+                        'FIELD': field,
+                        'MJD': mjd,
+                        'OBS': obs,
+                        'SPPLAN2D': ptt.basename(spplan2d),
+                        'FPS': fps,
+                        'Plate': plates,
+                        'Legacy': legacy,
+                        'Date': update,
+                    },
+                    dm=datamodel,
+                    warn_missing = False,
+                )
+
+                hdul = fits.HDUList([to_astropy_hdu(primary)])
             else:
                 try:
                     hdul = []
@@ -261,8 +292,18 @@ def readfibermaps(spplan2d=None, topdir=None, clobber=False, SOS=False, no_db=Fa
         new_row['PLUGDIR'] = [ptt.dirname(fibermap_file)]
         sav_sum = summary.copy() if i !=0 else None
             
-        sav_sum = merge_dm(ext = 'Summary', name = 'Summary', hdr=None, table = Table(new_row), dm = datamodel, old_tab = sav_sum)
-        summary = Table(sav_sum.data)
+        sav_sum = merge_dm(
+            ext='Summary',
+            name='Summary',
+            hdr=None,
+            table=Table(new_row),
+            dm=datamodel,
+            old_tab=sav_sum,
+            warn_missing = False,
+        )
+
+        summary = sav_sum.table.copy()
+        sav_sum = to_astropy_hdu(sav_sum)
 
         #(Table(sav_sum.data))
         if i == 0:
@@ -276,8 +317,18 @@ def readfibermaps(spplan2d=None, topdir=None, clobber=False, SOS=False, no_db=Fa
         else:
             hdul['SUMMARY'] = sav_sum
         
-        hdul.append(merge_dm(ext = 'X', name = ptt.basename(fibermap_file), hdr=None, table = fibermap, dm = datamodel))
-        
+        hdul.append(
+            to_astropy_hdu(
+                merge_dm(
+                    ext='X',
+                    name=ptt.basename(fibermap_file),
+                    hdr=None,
+                    table=fibermap,
+                    dm=datamodel,
+                    warn_missing = False,
+                )
+            )
+        )        
         splog.info('------------------------------------------------------------')
     if hdul is not None:
         while True:
@@ -304,7 +355,8 @@ def readfibermaps(spplan2d=None, topdir=None, clobber=False, SOS=False, no_db=Fa
  
 def buildfibermap(fibermap_file, run2d, obs, field, mjd, exptime=None, indir=None,
                   fps=False, plates=False, legacy=False, SOS=False, fast=False,
-                  no_db=False, release='sdsswork', no_remote=False, V_TARG='*'):
+                  no_db=False, release='sdsswork', no_remote=False, V_TARG='*', 
+                  gaia_dr4=False):
     
     if no_db is True:
         splog.info('Reading '+fibermap_file+' without DB access')
@@ -321,14 +373,12 @@ def buildfibermap(fibermap_file, run2d, obs, field, mjd, exptime=None, indir=Non
                 
         fibermap = readPlateplugMap(fibermap_file, fibermap, mjd, SOS=SOS, fast=fast,
                      exptime=exptime, plates=plates, legacy=legacy, no_db=no_db, indir=indir,
-                     release=release, no_remote=no_remote, V_TARG=V_TARG)
+                     release=release, no_remote=no_remote, V_TARG=V_TARG, gaia_dr4=gaia_dr4)
         fibermap['fiber_offset'] = 0
 
     elif fps:
-        fibermap = read_table_yanny(fibermap_file, 'FIBERMAP')
-        fibermap.convert_bytestring_to_unicode()
-
-        hdr = fibermap.meta
+        fibermap, hdr = read_raw_confSummary(fibermap_file)
+        
         for col in fibermap.colnames:
             dcol = fibermap[col]
             if not ((fibermap[col].dtype  in [float, int, np.dtype('int16'), np.dtype('float32'), bool])):
@@ -337,7 +387,7 @@ def buildfibermap(fibermap_file, run2d, obs, field, mjd, exptime=None, indir=Non
                 dcol[dcol.data == -999] = np.nan
         fibermap = calcWokOffset(fibermap, fibermap_file)
         fibermap = readFPSconfSummary(fibermap, mjd, sos=SOS, no_db = no_db, fast=fast,V_TARG=V_TARG,
-                                      release=release, no_remote=no_remote)
+                                      release=release, no_remote=no_remote, gaia_dr4=gaia_dr4)
         hdr = fibermap.meta
         fibermap = flag_offset_fibers(fibermap)
         fibermap['SCI_EXPTIME'] = np.nan
@@ -485,7 +535,8 @@ def get_survey(fibermap, plates= False, legacy = False):
 
     test_col = fibermap[test].astype(str).data
     surv = fibermap['survey']
-    for survey in ['MWM', 'BHM', 'SKY', 'OPS', 'OPEN_FIBER', 'COMMISSIONING']:
+    for survey in ['MWM', 'BHM', 'SKY', 'OPS', 'OPEN_FIBER', 'COMMISSIONING',
+                   'RHYTHM','SCOPE','HGE','TRIGGER']:
         imatch = np.where(np.isin(test_col, [x for x in list(set(test_col)) if survey.upper() in x.upper()]))[0]
         if survey == 'SKY':
             survey = 'OPS'
@@ -599,11 +650,67 @@ def calcOffset(fibermap, obs_epoch):
     except:
         splog.info('Failure Calculating Fiber Offsets... Assuming fibers on Target')
     return(fibermap)
-    
+
+
+def read_raw_confSummary(fibermap_file):
+    _, extension = ptt.splitext(fibermap_file)
+    if extension.lower() == '.par':
+        fibermap = read_table_yanny(fibermap_file, 'FIBERMAP')
+        fibermap.convert_bytestring_to_unicode()
+        hdr = fibermap.meta
+    elif extension.lower() == '.parquet':
+        fibermap = Table.read(fibermap_file, format='parquet')
+        for col in fibermap.itercols():
+            if not hasattr(col, "mask"):
+                continue
+
+            dtype = col.dtype
+
+            if dtype.kind == "f":
+                col.fill_value = np.nan
+
+            elif dtype.kind == "u":
+                col.fill_value = 0
+
+            elif dtype == np.dtype("int8"):
+                col.fill_value = -99
+
+            elif dtype.kind == "i":
+                col.fill_value = -999
+
+            elif dtype.kind == "S":
+                col.fill_value = b""
+
+            elif dtype.kind == "U":
+                col.fill_value = ""
+
+            elif dtype.kind == "b":
+                col.fill_value = False
+
+        fibermap = fibermap.filled()
+
+
+        fibermap.convert_bytestring_to_unicode()
+        hdr = {
+            col: fibermap[col][0]
+            for col in fibermap.colnames
+            if np.all(fibermap[col] == fibermap[col][0])
+            }
+        for key, val in fibermap.meta.items():
+            hdr[key] = val
+        fibermap.meta = hdr
+    else:
+        splog.error(f'ERROR: Unknown file extension {extension} for {fibermap_file}')
+        return
+    return fibermap, hdr
+
+
 def calcWokOffset(fibermap, fibermap_file):
     splog.info('Calculating Fiber Offsets in Wok Frame')
     if 'confSummaryF' in fibermap_file:
-        fibermap_pre = read_table_yanny(fibermap_file.replace('confSummaryF','confSummary'), 'FIBERMAP')
+        fibermap_file_pre = fibermap_file.replace('confSummaryF','confSummary')
+        fibermap_pre, hdr = read_raw_confSummary(fibermap_file)
+        #fibermap_pre = read_table_yanny(fibermap_file.replace('confSummaryF','confSummary'), 'FIBERMAP')
         fibermap_pre.meta = {}
         fibermap_pre.convert_bytestring_to_unicode()
         try:
@@ -663,7 +770,7 @@ def calcWokOffset(fibermap, fibermap_file):
     return(fibermap)
 
 def readFPSconfSummary(fibermap, mjd, sos=False, no_db = False, fibermask = None, fast=False,
-                       release='sdsswork', no_remote=False, V_TARG='*'):
+                       release='sdsswork', no_remote=False, V_TARG='*', gaia_dr4=False):
     
     # The correction vector is here --- adjust this as necessary.
     # These are the same numbers as in SDSSFLUX2AB in the photoop product.
@@ -723,7 +830,8 @@ def readFPSconfSummary(fibermap, mjd, sos=False, no_db = False, fibermask = None
         fibermap=calibrobj(fibermap, fieldid, ra_field, dec_field, fps=True, 
                            lco=lco, design_id=fibermap.meta['design_id'], fast=fast,
                            RS_plan=fibermap.meta['robostrategy_run'], no_db=no_db,
-                           release=release, no_remote=no_remote, V_TARG=V_TARG)
+                           release=release, no_remote=no_remote, V_TARG=V_TARG, 
+                           mjd=mjd, gaia_dr4=gaia_dr4)
         fibermap = calcOffset(fibermap, obs_epoch)
     else:
         fibermap=mags2Flux(fibermap, correction)
@@ -749,7 +857,7 @@ def readFPSconfSummary(fibermap, mjd, sos=False, no_db = False, fibermask = None
 def calibrobj(fibermap, fieldid, rafield, decfield, design_id=None, 
               plates=False, legacy=False, fps=False, sos=False, lco=False, RS_plan=None, 
               no_db=False, mjd=None, indir=None, fast =False, release='sdsswork',
-              no_remote=False, designmode=None,V_TARG='*'):
+              no_remote=False, designmode=None,V_TARG='*', gaia_dr4=False):
 
     # The correction vector is here --- adjust this as necessary.
     # These are the same numbers as in SDSSFLUX2AB in the photoop product.
@@ -765,9 +873,12 @@ def calibrobj(fibermap, fieldid, rafield, decfield, design_id=None,
         fibermap.add_column(fibermap['firstcarton'].data, name = 'CARTONNAME')
     else:
         fibermap.add_column(fibermap['FIRSTCARTON'].data, name = 'CARTONNAME')
-    fibermap= get_supplements(fibermap, designID=design_id, rs_plan = RS_plan,
+    generation = generations.find_generation( fieldid=fieldid, mjd=mjd, obs='lco' if lco else 'apo')
+    sdss5 = 'sdssv' in generation or 'sdss5' in generation
+
+    fibermap= get_supplements(fibermap, fieldid, designID=design_id, rs_plan = RS_plan, sdss5=sdss5,
                               fps= fps, fast=fast, release=release, designmode=designmode,
-                              no_remote=no_remote, db = (not no_db), V_TARG=V_TARG)
+                              no_remote=no_remote, db = (not no_db), V_TARG=V_TARG, gaia_dr4=gaia_dr4)
     fibermap.add_column([np.zeros(5,dtype=float)], name = 'calibflux')
     fibermap.add_column([np.zeros(5,dtype=float)], name = 'calibflux_ivar')
     fibermap.add_column([np.zeros(5,dtype=int)], name = 'calib_status')
@@ -1009,7 +1120,7 @@ def plate_fibermapsort(fibermap, fibermask=None, plates = False):
 def readPlateplugMap(plugfile, fibermap, mjd, SOS=False, V_TARG='*',
                      exptime=None, fibermask=None, plates=False,
                      legacy=False, no_db=False,indir=None, fast=False,
-                     release='sdsswork', no_remote=False):
+                     release='sdsswork', no_remote=False, gaia_dr4=False):
 
     # The correction vector is here --- adjust this as necessary.
     # These are the same numbers as in SDSSFLUX2AB in the photoop product.
@@ -1297,7 +1408,7 @@ def readPlateplugMap(plugfile, fibermap, mjd, SOS=False, V_TARG='*',
                                 legacy=legacy, no_db=no_db, mjd=mjd, indir=indir,
                                 fast=fast, designmode=designmode, V_TARG=V_TARG,
                                 RS_plan=fibermap.meta['platedesignversion'],
-                                release=release, no_remote=no_remote)
+                                release=release, no_remote=no_remote, gaia_dr4=gaia_dr4)
         
     for col in ['org_fiberid','org_catid', 'carton', 'program_db',
                 'll', 'bb', 'rr', 'stdflag']:
@@ -1442,7 +1553,19 @@ def get_reddening(search_table):
     
 
 
-def flag_too(search_table):
+def flag_too(search_table, gen = 'SDSS5'):
+    if gen.upper() != 'SDSS5':
+        # SDSS6 TOO is tech different, but we use this as a logic flag for ill defined magntidues 
+        if 'too' not in search_table.columns:
+            search_table.add_column(Column(0, name = 'too'))
+
+        too = search_table['too']
+        carton = search_table['CARTONNAME']
+        mask = np.char.find(np.char.upper(search_table['CARTONNAME']), 'TRIGGER') >= 0
+        too[mask] = 1
+        search_table['too'] = too
+        return search_table
+    
     if 'too' not in search_table.columns:
         return(search_table)
     if 'too_program' not in search_table.columns:
@@ -1473,9 +1596,9 @@ def flag_too(search_table):
     search_table['too_program'] = too_program
     return(search_table)
 
-def get_supplements(search_table, designID=None, rs_plan = None, fps=False, fast=False,
-                    release='sdsswork', no_remote=False, db = True,
-                    designmode=None,V_TARG='*'):
+def get_supplements(search_table, fieldid, designID=None, rs_plan = None, fps=False, fast=False,
+                    release='sdsswork', no_remote=False, db = True, sdss5=False,
+                    designmode=None,V_TARG='*',gaia_dr4=False):
 
     with warnings.catch_warnings():
         warnings.simplefilter("error")
@@ -1535,17 +1658,24 @@ def get_supplements(search_table, designID=None, rs_plan = None, fps=False, fast
             elif search_table[col].dtype == bool:
                 search_table[col].fill_value = 0
 
+
+
         if fast is False:
+            gen = generations._latest.upper()
+            if gen == 'SDSSV':
+                gen = 'sdss5'.upper()
             search_table = get_SDSSID(search_table, db=db, V_TARG=V_TARG, 
                                                  release=release, no_remote=no_remote)
-            search_table, data = get_targetflags(search_table, data, db=db, V_TARG=V_TARG, 
-                                                 release=release, no_remote=no_remote)
-            search_table = get_AltCatids(search_table, db=db, V_TARG=V_TARG, 
+            search_table, data, _ = get_targetflags(search_table, data, db=db, V_TARG=V_TARG, 
+                                                 release=release, no_remote=no_remote, fieldid=fieldid,
+                                                 column = f'{gen}_TARGET_FLAGS')
+            
+            search_table = get_AltCatids_v2(search_table, db=db, V_TARG=V_TARG, 
                                                  release=release, no_remote=no_remote)
 
 
-        search_table = get_mags_astrom(search_table, db = db, fps=fps, fast=fast,
-                                       release=release, no_remote=no_remote,V_TARG=V_TARG)
+        search_table = get_mags_astrom(search_table, db = db, fps=fps, fast=fast, sdss5=sdss5,
+                                       release=release, no_remote=no_remote,V_TARG=V_TARG, gaia_dr4=gaia_dr4)
         if (fps is True):
             if fast is False:
                 search_table = get_CartonInfo(search_table, db=db, V_TARG=V_TARG, 
@@ -1562,7 +1692,7 @@ def get_supplements(search_table, designID=None, rs_plan = None, fps=False, fast
                 search_table['rr']=Distance(parallax=search_table['parallax'].data*u.mas,allow_negative=True).value
         search_table = get_reddening(search_table)
     
-        search_table = flag_too(search_table)
+        search_table = flag_too(search_table, gen=gen)
 
 
         for col in ['parallax','pmra','pmdec','optical_prov',

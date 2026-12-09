@@ -7,7 +7,6 @@
 from __future__ import annotations
 
 
-from boss_drp.utils.splog import splog
 
 import fitsio
 import pyarrow as pa
@@ -31,8 +30,8 @@ def arrow_scalar_dtype(t: pa.DataType) -> Type[np.generic]:
     if pa.types.is_boolean(t): return np.bool_
     raise TypeError(f"Unsupported scalar type: {t}")
 
-def infer_widths(pf: pq.ParquetFile, batch_size: int = 250_000) -> Tuple[Dict, Dict]:
-    splog.info("Calculating String + Array Column Lengths")
+def infer_widths(pf: pq.ParquetFile, batch_size: int = 250_000, print_func=print) -> Tuple[Dict, Dict]:
+    print_func("Calculating String + Array Column Lengths")
 
     string_cols = [
         f.name for f in pf.schema_arrow
@@ -50,7 +49,8 @@ def infer_widths(pf: pq.ParquetFile, batch_size: int = 250_000) -> Tuple[Dict, D
     list_widths = {}
 
     total_rows = pf.metadata.num_rows
-    pbar = tqdm(pf, total=total_rows, desc="Inferring column widths")
+
+    pbar = tqdm(total=total_rows, desc="Inferring column widths")
 
     for batch in pf.iter_batches(batch_size=batch_size, columns=all_cols):
         schema = batch.schema
@@ -183,37 +183,51 @@ def parquet_to_fits(
         list_widths: Dict | None = None,
         column_desc: Dict | None = None,
         column_null: Dict | None = None,
+        column_unit: Dict | None = None,
+        verbose: bool = False,
+        print_func = print,
         ) -> Tuple[Dict, Dict]:
-    
 
     pf = pq.ParquetFile(parquet_path)
     if (list_widths is None) or (string_widths is None):
-        string_widths, list_widths = infer_widths(pf, batch_size=batch_size)
+        string_widths, list_widths = infer_widths(pf, batch_size=batch_size, print_func=print_func)
     dtype = build_dtype(pf.schema_arrow, string_widths, list_widths)
 
     total_rows = pf.metadata.num_rows
     pbar = tqdm(total=total_rows, desc="Writing FITS")
 
-    primaryhdr = {} #TODO: get from parquet metadata
-    for card in hdr_cards:
-        try:
-            primaryhdr[card] = pf.metadata[card] 
-        except:
-            primaryhdr[card] = ''
+    metadata = pf.schema_arrow.metadata or {}
+    primaryhdr = {
+        card: metadata.get(
+            card.encode('utf-8') if isinstance(card, str) else card,
+            b''
+        ).decode('utf-8')
+        for card in hdr_cards
+    }
 
     with fitsio.FITS(fits_path, "rw", clobber=True) as f:
         f.write(None, header=primaryhdr)
         first = True
-        for batch in pf.iter_batches(batch_size=batch_size):
+        for ibatch, batch in enumerate(pf.iter_batches(batch_size=batch_size), start=1):
+            if verbose: print_func(f"START batch {ibatch}")
+
+            if verbose: print_func(f"  converting batch {ibatch}")
             rec = batch_to_recarray(batch, dtype)
+            if verbose: print_func(f"  converted batch {ibatch}")
+
             if first:
+                if verbose: print_func(f"  writing batch {ibatch}")
                 f.write(rec)
                 first = False
             else:
+                if verbose: print_func(f"  appending batch {ibatch}")
                 f[-1].append(rec)
 
+            if verbose: print_func(f"  appended batch {ibatch}")
             pbar.update(batch.num_rows)
+        if verbose: print_func(f"Append complete")
         pbar.close()
+        if verbose: print_func('PBAR closed')
 
         if column_desc is not None:
             hdu = f[-1]
@@ -242,6 +256,13 @@ def parquet_to_fits(
                             "name": name.replace("TTYPE", "TNULL"),
                             "value": int(cnull),
                             "comment": f'Null value for {colname}'
+                        })                    
+                    cunit = column_unit.get(colname)
+                    if cunit is not None:
+                        records.append({
+                            "name": name.replace("TTYPE", "TUNIT"),
+                            "value": cunit,
+                            "comment": f'Unit value for {colname}'
                         })
                 if name.startswith("TFORM"):
                     records[-1]["comment"] = ""

@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 import boss_drp
 from boss_drp.utils.splog import splog
+from boss_drp.utils.merge_dm import merge_dm, to_astropy_hdu
+from boss_drp.utils.get_dm import get_dm
 
 import os
 import numpy as np
@@ -13,6 +15,7 @@ from astropy.io import fits
 from astropy.table import Table
 from platform import python_version
 from datetime import datetime
+from pathlib import Path
 
 """
 run_PyXCSAO.py:
@@ -152,39 +155,44 @@ def run_PyXCSAO(fitsfile,run1d = os.getenv('RUN1D'), epoch=False, custom = None)
     splog.log('idlspec2d version ' + boss_drp.__version__)
     splog.log('idlutils version ' + os.popen('idlutils_version').read())
     splog.log('Python version ' + python_version())
-    if True:
-    #try:
-        splog.log('pyxcsao version ' +os.getenv('PYXCSAO_VER'))
-        c=PyXCSAO(st_lambda=5000,end_lambda=10000)
-        templates = os.path.join(os.getenv('PYXCSAO_DIR'), '..','grids','phoenix_full1.p')
-        c.add_grid(grid_pickle=templates)
+    splog.log('pyxcsao version ' +os.getenv('PYXCSAO_VER'))
+    c=PyXCSAO(st_lambda=5000,end_lambda=10000)
+    templates = os.path.join(os.getenv('PYXCSAO_DIR'), '..','grids','phoenix_full1.p')
+    c.add_grid(grid_pickle=templates)
 
-        best=[]
-        la, flux, PlugMap, hdr = load_boss_field(fitsfile)
-        for i in range(hdr['NAXIS2']):
-            splog.log('Calculating rv for TARGET_INDEX '+str(i+1)+'/'+str(hdr['NAXIS2']))
-            flux_one, meta = get_fiber(flux, PlugMap, hdr, i)
-            try:
-                c.add_spectrum(flux_one,i=i,meta=meta,laname=la, data_class='user')
-                out = c.run_XCSAO_optimized(optimized_for_boss=True).copy()
-                best.append(out)
-            except:
-                best.append(meta)
-        df=pd.DataFrame(best)
+    best=[]
+    la, flux, PlugMap, hdr = load_boss_field(fitsfile)
+    for i in range(hdr['NAXIS2']):
+        splog.log('Calculating rv for TARGET_INDEX '+str(i+1)+'/'+str(hdr['NAXIS2']))
+        flux_one, meta = get_fiber(flux, PlugMap, hdr, i)
+        try:
+            c.add_spectrum(flux_one,i=i,meta=meta,laname=la, data_class='user')
+            out = c.run_XCSAO_optimized(optimized_for_boss=True).copy()
+            best.append(out)
+        except:
+            best.append(meta)
+    df=pd.DataFrame(best)
 
-        df['objid']=df['objid'].astype(str)
-        df.drop(columns=['snr', 'plate', 'fiber'], inplace=True, errors='ignore')
-        test=Table.from_pandas(df)
-    
-        hdu = fits.BinTableHDU(data=test, name='PYXCSAO')
+    df['objid']=df['objid'].astype(str)
+    df.drop(columns=['snr', 'plate', 'fiber'], inplace=True, errors='ignore')
+    best=Table.from_pandas(df)
 
-        # Create a new HDU list and write to FITS file
-        hdul = fits.HDUList([fits.PrimaryHDU(), hdu])
-        hdul.writeto(run1d+'/spXCSAO-' + platemjd + '.fits', overwrite=True)
+    try:
+        now = datetime.now(datetime.UTC)
+    except:
+        now = datetime.utcnow()
+    now = now.strftime("%Y-%m-%dT%H:%M:%S")
+    dm = get_dm('spXCSAO_dm.par')
+    hdr = {'Date':now, 'RUN1D':run1d, 
+           'XCSAO':os.getenv('PYXCSAO_VER','')}
+    primary = merge_dm(ext='Primary', hdr=hdr, dm = dm)
+    hdul = fits.HDUList([to_astropy_hdu(primary)])
+    hdul.append(to_astropy_hdu(merge_dm(ext='PYXCSAO',name='PYXCSAO',hdr=None,
+                                        table=best, dm=dm)))
 
-        #test.write(run1d+'/spXCSAO-' + platemjd + '.fits',overwrite=True)
-
-        splog.log('CPU time to compute RVs = '+ str(datetime.now()-t0))
-    #except: splog.log('WARNING: Failed run of pyXCSAO\n')
+    hdul.writeto(Path(run1d)/f'spXCSAO-{platemjd}.fits', overwrite=True)
+                    
+                    
+    splog.log('CPU time to compute RVs = '+ str(datetime.now()-t0))
     splog.close()
 

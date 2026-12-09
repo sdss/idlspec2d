@@ -19,7 +19,8 @@ def stream_writer(dataset: pa.dataset, columns,
                   schema,   
                   aux: Optional[Callable[[dict],dict]],               
                   batch_size=200_000,
-                  hdr= None, print_func = print, freeze_output = None
+                  hdr= None, print_func = print, freeze_output = None,
+                  max_mjd=None
                   ):
 
     # ============================================================
@@ -34,9 +35,30 @@ def stream_writer(dataset: pa.dataset, columns,
     
     scanner = dataset.scanner(columns=columns) 
 
-    pbar = tqdm(dataset, total= dataset.count_rows(), desc="Streaming to Parquet")
+    pbar = tqdm(total= dataset.count_rows(), desc="Streaming to Parquet")
 
     for batch in scanner.to_batches():
+        input_nrows = batch.num_rows
+
+        if max_mjd is not None:
+            
+            sdss_ids = batch["SDSS_ID"].to_pylist()
+            mjds = batch["MJD"].to_pylist()
+
+            keep = pa.array([
+                (
+                    sdss_id is not None
+                    and mjd is not None
+                    and max_mjd.get(sdss_id) == mjd
+                )
+                for sdss_id, mjd in zip(sdss_ids, mjds)
+            ])
+
+            batch = batch.filter(keep)
+
+            if batch.num_rows == 0:
+                pbar.update(input_nrows)
+                continue
 
         nrows = batch.num_rows
         arr = {}
@@ -75,7 +97,7 @@ def stream_writer(dataset: pa.dataset, columns,
             buffer_tables = []
             buffered_rows = 0
         
-        pbar.update(batch.num_rows)
+        pbar.update(input_nrows)
     pbar.close()
 
     # Final flush

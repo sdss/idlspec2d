@@ -40,6 +40,7 @@ HDRCARD EXPT_B2 "" "b2 camera exposure time (seconds)" "Exposure Info"
 HDRCARD EXPT_R2 "" "r2 camera exposure time (seconds)" "Exposure Info"
 HDRCARD BESTEXP "" "Best Exposure ID in Coadd" "Exposure Info"
 HDRCARD EXPIDXXX "" "ID string for exposure X" "Exposure Info"
+HDRCARD TWOPHASE "F" "2-phase red CCD readout" "Exposure Info"
 
 HDRCARD AIRMASS "" "Mean airmass" "Conditions"
 HDRCARD AIRTEMP "" "" "Conditions"

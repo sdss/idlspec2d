@@ -60,7 +60,7 @@ def check_complete(mod, obs, flag_file = completemjd_file):
         nextmjd = nextmjds["COMPLETEMJD"]['mjd'][indx][0]
     return(nextmjd)
 
-def increment_nextmjd(mod, obs, nextmjd, nextmjd_file = nextmjd_file):
+def increment_nextmjd(run2d, obs, nextmjd, nextmjd_file = nextmjd_file):
     try:
         nextmjds = yanny(nextmjd_file)
     except:
@@ -68,14 +68,14 @@ def increment_nextmjd(mod, obs, nextmjd, nextmjd_file = nextmjd_file):
         nextmjds["NEXTMJD"] = Table(names=('module', 'mjd', 'obs'), dtype=('S30', int, 'S3'))
     obss  = np.char.upper(nextmjds["NEXTMJD"]['obs'].astype(str))
     mods = np.char.lower(nextmjds["NEXTMJD"]['module'].astype(str))
-    indx = np.where((obss == obs.upper()) & (mods == mod.lower()))[0]
+    indx = np.where((obss == obs.upper()) & (mods == run2d.lower()))[0]
     if len(indx) != 0: nextmjds["NEXTMJD"]['mjd'][indx] = nextmjd
     tab_nextmjds = Table(nextmjds["NEXTMJD"])
-    if len(indx) == 0: tab_nextmjds.add_row([mod, nextmjd, obs])
+    if len(indx) == 0: tab_nextmjds.add_row([run2d, nextmjd, obs])
     write_table_yanny(tab_nextmjds, nextmjd_file, tablename = "NEXTMJD", overwrite = True)
     rootlogger.info("Next MJD to wait for will be "+str(nextmjd))
     
-def flag_complete(mod, mjd, obs, flag_file = completemjd_file):
+def flag_complete(run2d, mjd, obs, flag_file = completemjd_file):
     try:
         nextmjds = yanny(flag_file)
     except:
@@ -87,19 +87,19 @@ def flag_complete(mod, mjd, obs, flag_file = completemjd_file):
     mjd = max(np.atleast_1d(mjd).astype(int))
     obss  = np.char.upper(nextmjds["COMPLETEMJD"]['obs'].astype(str))
     mods = np.char.lower(nextmjds["COMPLETEMJD"]['module'].astype(str))
-    indx = np.where((obss == obs.upper()) & (mods == mod.lower()))[0]
+    indx = np.where((obss == obs.upper()) & (mods == run2d.lower()))[0]
     if len(indx) != 0: nextmjds["COMPLETEMJD"]['mjd'][indx] = mjd
     tab_nextmjds = Table(nextmjds["COMPLETEMJD"])
-    if len(indx) == 0: tab_nextmjds.add_row([mod, mjd, obs])
+    if len(indx) == 0: tab_nextmjds.add_row([run2d, mjd, obs])
     write_table_yanny(tab_nextmjds, flag_file, tablename = "COMPLETEMJD", overwrite = True)
 
-def get_MJD(boss_spectro_data, mod, obs, run2d, epoch = False,
+def get_MJD(boss_spectro_data, obs, run2d, epoch = False,
             nextmjd_file = nextmjd_file, flag_file = completemjd_file):
             
-    nextmjd = get_nextmjd(mod, obs, nextmjd_file = nextmjd_file)
+    nextmjd = get_nextmjd(run2d, obs, nextmjd_file = nextmjd_file)
 
     if epoch:
-        completemjd = check_complete(mod, obs, nextmjd_file = nextmjd_file)
+        completemjd = check_complete(run2d, obs, nextmjd_file = nextmjd_file)
         if completemjd < nextmjd:
             rootlogger.info('Daily MJD '+str(nextmjd)+' for run2d='+run2d+' OBS='+obs+' is not complete yet')
             return([])
@@ -130,7 +130,7 @@ def get_MJD(boss_spectro_data, mod, obs, run2d, epoch = False,
         rootlogger.info('MJDs for run2d='+run2d+' OBS='+obs+ ' transfered: '+str(nextmjd))
     return mjd
 
-def dailysummary(module, mjd, epoch=False,
+def dailysummary(mjd, epoch=False,
                  pause=300, jobname='', no_submit=False, obs=['apo']):
     slurm_Summary.Setup()
     config.pipe['fmjdselect.epoch'] = epoch
@@ -421,8 +421,7 @@ def build_run(logdir, mj, today, plates=False, traceflat=False):
             build_summary = False
         build_summary = config.pipe['Stage.run_Summarymerge']
         if build_summary:
-            attach_summ, subj_sum = dailysummary( config.pipe['general.module'], mj,
-                                                  epoch = config.pipe['fmjdselect.epoch'], 
+            attach_summ, subj_sum = dailysummary( mj, epoch = config.pipe['fmjdselect.epoch'], 
                                                   pause=float(config.pipe['monitor.pause']), obs=obs,
                                                   jobname = jobname, no_submit=config.queue.get('nosubmit'))
             if attach_summ is None:
@@ -441,6 +440,8 @@ def build_run(logdir, mj, today, plates=False, traceflat=False):
     if config.pipe['fmjdselect.daily_epoch'] is True:
        subj_e, attach_summ_e, subj_sum_e, redux_e = run_epoch(mj)
 
+    if config.pipe['monitor.pipe_monitor'] and not config.queue.get('no_write'):
+        splog.info('Building Log')
     splog.close()
     
     if config.pipe['monitor.pipe_monitor'] and not config.queue.get('no_write'):
@@ -531,8 +532,7 @@ def run_epoch(mj):
             build_summary = False
         build_summary = config.pipe['Stage.run_Summarymerge']
         if build_summary:
-            attach_summ, subj_sum = dailysummary( config.pipe['general.module'], mj,
-                                                  epoch = config.pipe['fmjdselect.epoch'], 
+            attach_summ, subj_sum = dailysummary( mj, epoch = config.pipe['fmjdselect.epoch'], 
                                                   pause=float(config.pipe['monitor.pause']), obs=obs,
                                                   jobname = jobname, no_submit=config.queue.get('nosubmit'))
             if attach_summ is None:
@@ -596,14 +596,13 @@ def uurundaily():
         if config.pipe['fmjdselect.increment_nextmjd'] is True:
             manual = False
     else:
-        mjd = get_MJD(boss_spectro_data, config.pipe['general.module'], 
-                      obs[0].upper(), config.pipe['general.RUN2D'],
+        mjd = get_MJD(boss_spectro_data, obs[0].upper(), config.pipe['general.RUN2D'],
                       nextmjd_file = nextmjd_file, flag_file = flag_file,
                       epoch=config.pipe['fmjdselect.epoch'])
         manual=False
     if len(mjd) > 0:
         if manual is False:
-            increment_nextmjd(config.pipe['general.module'], 
+            increment_nextmjd(config.pipe['general.RUN2D'], 
                               obs[0].upper(), max(mjd)+1,
                               nextmjd_file = nextmjd_file)
 
@@ -634,7 +633,7 @@ def uurundaily():
                 build_run(*args, plates=plates, traceflat = rtf)#**kwrds)
 
         if (not manual) and config.pipe['monitor.pipe_monitor']:
-            flag_complete(config.pipe['general.module'], mjd, obs[0].upper(), flag_file = flag_file)
+            flag_complete(config.pipe['general.RUN2D'], mjd, obs[0].upper(), flag_file = flag_file)
     rootlogger.debug('Completed at '+datetime.datetime.today().ctime())
 
 

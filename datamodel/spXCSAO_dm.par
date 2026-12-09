@@ -1,0 +1,80 @@
+#%yanny
+
+datamodel spXCSAO
+
+typedef    struct{
+    char    hdr[4];
+    char    ext[10];
+    char    Name[20];
+    char    type[20];
+}MODEL;
+
+MODEL     HDR0    None       Primary      Primary
+MODEL     None    EXT1       PYXCSAO       bintable
+
+typedef struct{
+    char card[8];
+    char description[80];
+}HDR0;
+
+HDR0    RUN1D        "IDLSPEC2D RUN1D"
+HDR0    XCSAOVER     "pyXCSAO Version"
+HDR0    Date         "Date Created"
+
+
+typedef struct{
+    char Column[80];
+    char type[3];
+    char unit[10];
+    char ucd[80];
+    char null[5];
+    char description[80];
+}EXT1;
+
+EXT1    RA                  D   "deg"       "pos.eq.ra"                             ""      "Fiber RA  [J2000 for plate; at exp for FPS]"
+EXT1    DEC                 D   "deg"       "pos.eq.dec"                            ""      "Fiber DEC [J2000 for plate; at exp for FPS]"
+EXT1    COORD_EPOCH         D   ""          "time.epoch"                            ""      "Epoch of the RACAT/DECCAT Catalog coordinates."
+EXT1    OBJID               A   ""          "meta.id"                               ""      "Name of an object"
+EXT1    PROGRAM             A   ""          ""                                      ""      "SDSS program that requested the source"
+EXT1    OBJTYPE             A   ""          ""                                      ""      "Identified object type, inherited from the standard BOSS pipeline"
+EXT1    SOURCETYPE          A   ""          ""                                      ""      "Targeting type (science star, standard star, etc)"
+EXT1    FIELDID             A   ""          "meta.id;obs.field"                     ""      "SDSS FieldID (plateID for plate era data)"
+EXT1    MJD                 K   ""          "time.epoch"                            -999    "Date of observations"
+EXT1	OBSERVATORY         A   ""        	""                                      ""      "Observatory for this configuration"
+EXT1    TARGET_INDEX        K   ""          "meta.id"                               -1      "Index of target on combined spField"
+EXT1    FIBERID_LIST        A   ""          "meta.id"                               ""      "List of FiberIDs contributing to Stack"
+EXT1    FIRSTCARTON         A   ""          ""                                      ""      "The name of the first carton requesting the object in SDSS survey"
+EXT1    SDSS_ID             K   ""          "meta.id"                               -999    "Unified SDSS Target Identifier"
+EXT1    CATALOGID           K   ""          "meta.id"                               -999    "SDSS CatalogID used in naming"
+EXT1    GAIA_ID             K   ""          "meta.id"                               -999    "GAIA ID"
+#EXT1    SNR                 D   ""          ""                                      ""      "Median S/N for all good pixels in all filters"
+EXT1    PARALLAX            D   "mas"       "pos.parallax"                          ""      "Parallax"
+EXT1    PMRA                D   "mas/yr"    "pos.angDistance;pos.eq.ra"             ""      "Proper motions in RA"
+EXT1    PMDEC               D   "mas/yr"    "pos.angDistance;pos.eq.dec"            ""      "Proper motions in DEC"
+EXT1    EBV                 E   ""          "phot.color.excess;em.opt.B;em.opt.V"   ""      "dust extinction"
+EXT1    SDSS_U              D   ""          "phot.mag"                              ""      "SDSS u-band magnitude"
+EXT1    SDSS_G              D   ""          "phot.mag"                              ""      "SDSS g-band magnitude"
+EXT1    SDSS_R              D   ""          "phot.mag"                              ""      "SDSS r-band magnitude"
+EXT1    SDSS_I              D   ""          "phot.mag"                              ""      "SDSS i-band magnitude"
+EXT1    SDSS_Z              D   ""          "phot.mag"                              ""      "SDSS z-band magnitude"
+EXT1    GAIA_G              D   ""          "phot.mag;em.opt"                       ""      "Gaia G band magnitude"
+EXT1    GAIA_BP             D   ""          "phot.mag;em.opt.B"                     ""      "Gaia BP band photmetry"
+EXT1    GAIA_RP             D   ""          "phot.mag;em.opt.R"                     ""      "Gaia RP band photmetry"
+EXT1    J                   D   ""          "phot.mag;em.opt.IR"                    ""      "2MASS J band photmetry"
+EXT1    H                   D   ""          "phot.mag;em.opt.IR"                    ""      "2MASS H band photmetry"
+EXT1    K                   D   ""          "phot.mag;em.opt.IR"                    ""      "2MASS K band photmetry"
+EXT1    R                   D   ""          "stat.correlation"                      ""      "Cross correlation strength, as defined in Tonry+79"
+EXT1    RV                  D    "km/s"     "spect.dopplerVeloc"                    ""      "Radial velocity measured with XCSAO"
+EXT1    ERV                 D    "km/s"     "stat.error;spect.dopplerVeloc"         ""      "Uncertainty in rv"
+EXT1    GRID                A    ""         ""                                      ""      "Name of the model grid with which cross-correlation is performed"
+EXT1    ST_LAMBDA           K    "AA"       "em.wl;stat.min"                        ""      "Minimum wavelength used in cross-correlation"
+EXT1    END_LAMBDA          K    "AA"       "em.wl;stat.max"                        ""      "Maximum wavelength used in cross-correlation"
+EXT1    TEFF                D    "K"        "phys.temperature.effective"            ""      "Interpolated temperature of the best matched cross-correlation template"
+EXT1    ETEFF               D    "K"        "stat.error;phys.temperature.effective" ""      "Uncertainty in Teff"
+EXT1    LOGG                D    "cm s-2"   "phys.gravity"                          ""      "Interpolated surface gravity of the best matched cross-correlation template"
+EXT1    ELOGG               D    "cm s-2"   "stat.error;phys.gravity"               ""      "Uncertainty in log g"
+EXT1    FEH                 D    "Sun"      "phys.abund.Fe"                         ""      "Interpolated metallicity of the best matched cross-correlation template"
+EXT1    EFEH                D    "Sun"      "stat.error;phys.abund.Fe"              ""      "Uncertainty in Fe/H"
+EXT1    ALPHA               D    "Sun"      "phys.abund"                            ""      "Interpolated [alpha/H] abundance of the best matched cross-correlation template"
+EXT1    EALPHA              K    "Sun"      "stat.error;phys.abund"                 ""      "Uncertainty in alpha"
+

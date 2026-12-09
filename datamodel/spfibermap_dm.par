@@ -25,13 +25,14 @@ HDR0	SPPLAN2D	"IDLspec2d spPlan2d File"
 HDR0	FPS			"Is this an FPS Field"
 HDR0	Plate		"Is this a SDSS-V Plate"
 HDR0	Legacy		"Is this a Pre-SDSS-V Plate"
+HDR0    Date         "Date Created"
 
 
 
 typedef struct{
 	char Column[80];
 	char type[2];
-	char unit[3];
+	char unit[10];
 	char null[10];
 	char description[80];
 }EXT1;
