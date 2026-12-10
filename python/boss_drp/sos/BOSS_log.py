@@ -3,10 +3,10 @@ from boss_drp.utils import jdate
 from boss_drp.sos.log2html import format_note
 from boss_drp.utils import Sphdrfix
 from boss_drp.prep.GetconfSummary import get_confSummary
+from boss_drp.sos.sdR_hdrfix import read_sdHdrFix, sdHdrFix_path
 
 import os
 import os.path as ptt
-import pandas as pd
 from astropy.io import fits
 from glob import glob
 import numpy as np
@@ -17,7 +17,14 @@ except:
         print(text)
 import time
 import datetime
-
+import warnings
+with warnings.catch_warnings():
+    warnings.filterwarnings(
+        "ignore",
+        message="Pandas requires version.*of 'bottleneck'.*",
+        category=UserWarning,
+    )
+    import pandas as pd
 import builtins
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
@@ -603,7 +610,7 @@ def send_email(obs, mjd, raw_output, email):
 
 
 def build_log(mjd, obs, Datadir='/data/spectro/', sos_dir = '/data/boss/sos/', long_log = False, new_ref = False,
-              hart=False, hart_table=False, hide_error=False, hide_summary=False, too = False, email=None):
+              hart=False, hart_table=False, hide_error=False, hide_summary=False, too = False, email=None, hdrfix=True):
     log = pd.DataFrame()
     run2d = vers2d = ''
 
@@ -675,6 +682,8 @@ def build_log(mjd, obs, Datadir='/data/spectro/', sos_dir = '/data/boss/sos/', l
             print_SOSwarn(sos_dir, mjd, html=not (not email))
         if hart:
             print_hart(log,obs, hart_table, long_log=long_log)
+        if hdrfix:
+            print_hdrfix(mjd, obs)
         if too:
             print_toos(ToOs)
     finally:
@@ -685,6 +694,25 @@ def build_log(mjd, obs, Datadir='/data/spectro/', sos_dir = '/data/boss/sos/', l
 
     if email:
         send_email(obs, mjd, output_lines, email)
+
+def print_hdrfix(mjd, obs):
+    sdHdrFix_file = sdHdrFix_path(mjd, obs)
+    sdrfix = read_sdHdrFix(sdHdrFix_file)
+    print('    ---- BOSS sdR HDRFix ----')
+    if sdrfix is not None:
+        sdrfix.convert_bytestring_to_unicode()
+        sdrfix = sdrfix.to_pandas()
+        head = sdrfix.to_string(index=False).split('\n')
+        sdrfix_p = '\n    '.join(head[1:])
+        sdrfix_p = '    ' + sdrfix_p
+        head = head[0]
+        print('    '+'- '*int(len(head)/2+1))
+        print('    '+head)
+        print('    '+'- '*int(len(head)/2+1))
+        print(sdrfix_p)
+    print(f'\n    loaded from: {sdHdrFix_file}')
+
+
 
 def Count_ToO(log, obs):
     ToOs={'BOSS':{},'APOGEE':{}}

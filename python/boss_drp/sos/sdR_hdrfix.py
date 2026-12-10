@@ -47,12 +47,16 @@ def read_sdHdrFix(sdHdrFix_file):
     except: 
         return(None)
 
+def sdHdrFix_path(mjd, obs):
+    return ptt.join(getenv('SDHDRFIX_DIR'), obs.lower(), 'sdHdrfix', 'sdHdrFix-'+str(mjd)+'.par')
+
 
 def fixhdr(expid, hdrcards, mjd=None, obs=getenv('OBSERVATORY'), clobber=False, 
            cameras='??', update=True, nogit=False, print_func = print):
     if mjd is None: mjd = getLastMJD(print_func=print_func)
 
-    sdHdrFix_file = ptt.join(getenv('SDHDRFIX_DIR'), obs.lower(), 'sdHdrfix', 'sdHdrFix-'+str(mjd)+'.par')
+    sdHdrFix_file = sdHdrFix_path(mjd, obs)
+    
     if lock(sdHdrFix_file, pause=5, niter=12):
         try:
             updates= None
