@@ -31,7 +31,7 @@ from email.mime.application import MIMEApplication
 from email.mime.text import MIMEText
 import smtplib
 import re
-from parthlib import Path
+from pathlib import Path
 
 class type_ref_point:
     def __init__(self, obs, mjd, expid, exptime, blue, red, WAVEMID_blue = 0, WAVEMID_red = 0):
