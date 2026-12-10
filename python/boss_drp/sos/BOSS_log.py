@@ -27,9 +27,11 @@ with warnings.catch_warnings():
     import pandas as pd
 import builtins
 from email.mime.multipart import MIMEMultipart
+from email.mime.application import MIMEApplication
 from email.mime.text import MIMEText
 import smtplib
 import re
+from parthlib import Path
 
 class type_ref_point:
     def __init__(self, obs, mjd, expid, exptime, blue, red, WAVEMID_blue = 0, WAVEMID_red = 0):
@@ -577,7 +579,7 @@ def get_run2d(sos_log):
     return(vers2d, run2d)
 
 
-def send_email(obs, mjd, raw_output, email):
+def send_email(obs, mjd, raw_output, email, attach=None):
     ANSI_ESCAPE_RE = re.compile(r'<[^>]+>')
     try:
         html_body = "<pre style='font-family: Courier New, monospace; font-size: 8px;'>{}</pre>".format("\n".join(raw_output))
@@ -603,6 +605,18 @@ def send_email(obs, mjd, raw_output, email):
     if html_body is not None:
         msg.attach(MIMEText(html_body, "html"))
 
+    for attachment in attachments or []:
+        path = Path(attachment)
+        with path.open("rb") as f:
+            part = MIMEApplication(f.read(), Name=path.name)
+
+        part.add_header(
+            "Content-Disposition",
+            "attachment",
+            filename=path.name,
+        )
+        msg.attach(part)
+
     # Send email
     with smtplib.SMTP(client) as server:
         server.send_message(msg)
@@ -610,7 +624,8 @@ def send_email(obs, mjd, raw_output, email):
 
 
 def build_log(mjd, obs, Datadir='/data/spectro/', sos_dir = '/data/boss/sos/', long_log = False, new_ref = False,
-              hart=False, hart_table=False, hide_error=False, hide_summary=False, too = False, email=None, hdrfix=True):
+              hart=False, hart_table=False, hide_error=False, hide_summary=False, too = False, email=None, 
+              hdrfix=True, robo=False):
     log = pd.DataFrame()
     run2d = vers2d = ''
 
@@ -693,7 +708,15 @@ def build_log(mjd, obs, Datadir='/data/spectro/', sos_dir = '/data/boss/sos/', l
             pass
 
     if email:
-        send_email(obs, mjd, output_lines, email)
+        attach = None
+        if robo:
+            from boss_drp.sos.db.plot_robodamus import plot_robodamus, robodamus
+            dest = Path('/data/boss/sos/robodamus/')
+            dest.mkdir(parents=True, exist_ok=True)
+            dest = dest / f"robodamus_sn_{mjd}.png"
+            plot_robodamus(robodamus(sjd=mjd), dest)
+            attach = [dest]
+        send_email(obs, mjd, output_lines, email, attach=attach)
 
 def print_hdrfix(mjd, obs):
     sdHdrFix_file = sdHdrFix_path(mjd, obs)
