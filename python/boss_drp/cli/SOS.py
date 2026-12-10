@@ -450,13 +450,15 @@ def log_options(f):
     f = click.option("-e", "--hide_error", is_flag=True, default=False, help="Hide SOS Error and Workings")(f)
     f = click.option("-s", "--hide_summary",is_flag=True, default=False,help="Hide data summary table")(f)
     f = click.option("-t", "--show_ToOs",is_flag=True, default=False,help="Show ToOs")(f)
+    f = click.option("-f", "--hide_hdrfix",'hdrfix',is_flag=True, default=True,help="Hide HdrFix Summary")(f)
+    f = click.option("-d", "--attach_robodamus",'robo',is_flag=True, default=True,help="Produce & Attach Robodamus Plot to email")(f)
     f = click.option('--email', hidden=True)(f)
     return f
 
 @tools.command(name='Log', context_settings={"help_option_names": ["-h", "--help"], "max_content_width": 150}) 
 @log_options
 def run_log(mjd, yesterday, long_, new_ref, hide_hartmann, hart_raw, hide_error, hide_summary,
-            show_toos, observatory=None, email=None):
+            show_toos, hdrfix, robo,  observatory=None, email=None):
     """Build BOSS Exposure Log"""
     from boss_drp.sos.BOSS_log import build_log
     if MOUNTAIN:
@@ -495,7 +497,8 @@ def run_log(mjd, yesterday, long_, new_ref, hide_hartmann, hart_raw, hide_error,
         hide_hartmann = False
     build_log(mjd, obs, Datadir=datadir, long_log = long_, new_ref = new_ref,
               hart=not hide_hartmann, hart_table = not hart_raw, hide_error=hide_error,
-              hide_summary=hide_summary, too=show_toos, sos_dir = sos_dir, email=email)
+              hide_summary=hide_summary, too=show_toos, sos_dir = sos_dir, email=email,
+              robo=robo, hdrfix = hdrfix)
 
 
 tools.add_command(run_sdR_hdrfix)
