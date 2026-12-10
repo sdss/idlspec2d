@@ -122,7 +122,7 @@ class Crossmatch:
         self.mapping = None
         self._mapping_file = None
         self._updated = False
-        self._paths = [Path(getenv('BOSS_SPECTRO_REDUX')) / getenv('RUN2D','drpver'),'config'/'crossmatch.yml',
+        self._paths = [Path(getenv('BOSS_SPECTRO_REDUX')) / getenv('RUN2D','drpver')/'config'/'crossmatch.yml',
                        Path('~').expanduser() / '.config'/'sdss'/'crossmatch.yml',
                        Path(idlspec2d_dir) / 'python'/'boss_drp'/'etc' / 'crossmatch.yml']
     def version2name(self, version):
