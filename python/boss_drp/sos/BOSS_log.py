@@ -605,7 +605,7 @@ def send_email(obs, mjd, raw_output, email, attach=None):
     if html_body is not None:
         msg.attach(MIMEText(html_body, "html"))
 
-    for attachment in attachments or []:
+    for attachment in attach or []:
         path = Path(attachment)
         with path.open("rb") as f:
             part = MIMEApplication(f.read(), Name=path.name)
@@ -714,7 +714,7 @@ def build_log(mjd, obs, Datadir='/data/spectro/', sos_dir = '/data/boss/sos/', l
             dest = Path('/data/boss/sos/robodamus/')
             dest.mkdir(parents=True, exist_ok=True)
             dest = dest / f"robodamus_sn_{mjd}.png"
-            plot_robodamus(robodamus(sjd=mjd), dest)
+            plot_robodamus(robodamus(sjd=int(mjd)), dest)
             attach = [dest]
         send_email(obs, mjd, output_lines, email, attach=attach)
 
@@ -733,12 +733,13 @@ def print_hdrfix(mjd, obs):
         print('    '+head)
         print('    '+'- '*int(len(head)/2+1))
         print(sdrfix_p)
-    print(f'\n    loaded from: {sdHdrFix_file}')
+    print(f'\n    loaded from: {sdHdrFix_file}\n')
 
 
 
 def Count_ToO(log, obs):
     ToOs={'BOSS':{},'APOGEE':{}}
+    log = log[log['Flav'] == 'sci']
     for confid in set(log['configID']):
         fmap = get_confSummary(confid, obs=obs)
         if 'too' not in fmap.colnames:
