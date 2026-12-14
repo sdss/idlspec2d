@@ -93,7 +93,7 @@ def require_exactly_one(group_name, values):
 
 @click.option("-n", "--no-arc2trace", "arc2trace",is_flag=True, default=True, help="Skip Utilizing arc2trace refinements")
 @click.option("-o", "--forcea2t", is_flag=True, default=False, help="Force arc2trace for all fields (even if flat exists for field)")
-@click.option("--plot", is_flag=True, default=False, help="Produce Science Plots for each exposure")
+@click.option("--no_plot", 'plot', is_flag=True, default=False, help="Skip Produce Science Trigger Plots for each exposure")
 @click.option("-v", "--verbose", is_flag=True, default=False, help="prints the only (or red if joint) active SOS process to terminal")
 @click.option(
     "--fullhelp",
