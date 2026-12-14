@@ -245,7 +245,7 @@ EXTX	CARTON_TO_TARGET_PK		K	""	-999	"SDSS Carton_to_Target primary key for SDSSD
 EXTX	FIRSTCARTON				A	""	""		"Main carton from which this carton was drawn"
 EXTX	CARTONNAME				A	""	""		"Main carton from which this carton was drawn"
 EXTX	PROGRAM					A	""	""		"Program for 'firstcarton'"
-EXTX	MAPPER					A	""	""		"SDSS Mapper/Explorer for target"
+EXTX	EXPLORER				A	""	""		"SDSS Mapper/Explorer for target"
 EXTX	SURVEY					A	""	""		"SDSS Survey for target"
 EXTX    TOO_ID                  K   ""  -999    "SDSS-V Target of Opportunity ID (if TOO=1)"
 EXTX    TOO_PROGRAM             A   ""  ""      "SDSS-V Target of Opportunity Program (if TOO=1)"

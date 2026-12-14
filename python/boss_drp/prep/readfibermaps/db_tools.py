@@ -1016,7 +1016,15 @@ def get_CartonInfo(search_table, db=True, release='sdsswork', V_TARG='*', no_rem
         CartonToTarget = orm.targetdb.CartonToTarget
         Carton = orm.targetdb.Carton
         Version = orm.targetdb.Version
-        Mapper = orm.targetdb.Mapper
+        if orm.release == 'sdss5':
+            Mapper = orm.targetdb.Mapper
+            results = Table(names = ('carton_to_target_pk', 'program_db', 'carton', 'CatVersion', 'mapper'),
+                            dtype = (int, object, object, object, object))
+        else:
+            Mapper = orm.targetdb.Explorer
+            results = Table(names = ('carton_to_target_pk', 'program_db', 'carton', 'CatVersion', 'explorer'),
+                            dtype = (int, object, object, object, object))
+
         tp = CartonToTarget.select(CartonToTarget.pk,Carton.program, Carton.carton, Version.plan, Mapper.label).join(Carton).join(Version).\
                             switch(Carton).join(Mapper).where(CartonToTarget.pk.in_(carton_to_target_pk)).dicts()
         
@@ -1026,9 +1034,9 @@ def get_CartonInfo(search_table, db=True, release='sdsswork', V_TARG='*', no_rem
         carton_to_target_path = get_Catalog('mos_target_carton_to_target', release=release, V_TARG=V_TARG, no_remote=no_remote)
         carton_path = get_Catalog('mos_target_carton', release=release, V_TARG=V_TARG, no_remote=no_remote)
         version_path = get_Catalog('mos_target_targetdb_version', release=release, V_TARG=V_TARG, no_remote=no_remote)
-        mapper_path = get_Catalog('mos_target_mapper', release=release, V_TARG=V_TARG, no_remote=no_remote)
-
-        tp = duckdb.execute("""
+        if orm.release == 'sdss5':
+            mapper_path = get_Catalog('mos_target_mapper', release=release, V_TARG=V_TARG, no_remote=no_remote)
+            query = """
                 SELECT ctt.carton_to_target_pk as pk, c.program, c.carton, v.plan, m.label
                 FROM read_parquet(?) ctt
                 JOIN read_parquet(?) c
@@ -1038,7 +1046,26 @@ def get_CartonInfo(search_table, db=True, release='sdsswork', V_TARG='*', no_rem
                 JOIN read_parquet(?) m
                     ON c.mapper_pk = m.pk
                 WHERE ctt.carton_to_target_pk IN ?
-            """, [
+            """
+            results = Table(names = ('carton_to_target_pk', 'program_db', 'carton', 'CatVersion', 'mapper'),
+                            dtype = (int, object, object, object, object))
+        else:
+            mapper_path = get_Catalog('mos_target_explorer', release=release, V_TARG=V_TARG, no_remote=no_remote)
+            query = """
+                SELECT ctt.carton_to_target_pk as pk, c.program, c.carton, v.plan, m.label
+                FROM read_parquet(?) ctt
+                JOIN read_parquet(?) c
+                    ON ctt.carton_pk = c.carton_pk
+                JOIN read_parquet(?) v
+                    ON c.version_pk = v.pk
+                JOIN read_parquet(?) m
+                    ON c.explorer_pk = m.pk
+                WHERE ctt.carton_to_target_pk IN ?
+            """
+            results = Table(names = ('carton_to_target_pk', 'program_db', 'carton', 'CatVersion', 'explorer'),
+                            dtype = (int, object, object, object, object))
+
+        tp = duckdb.execute(query, [
                 carton_to_target_path,
                 carton_path,
                 version_path,
@@ -1047,8 +1074,7 @@ def get_CartonInfo(search_table, db=True, release='sdsswork', V_TARG='*', no_rem
             ]).fetchdf().to_dict('records')
 
         
-    results = Table(names = ('carton_to_target_pk', 'program_db', 'carton', 'CatVersion', 'mapper'),
-                    dtype = (int, object, object, object, object))
+
     for t in tp:
         for key in t.keys():
             if t[key] is None:

@@ -1606,10 +1606,11 @@ def get_supplements(search_table, fieldid, designID=None, rs_plan = None, fps=Fa
         dtypes = []
         for col in search_table.colnames:
             dtypes.append((col, search_table[col].dtype))
-                          
+
+        mapper = mapper if sdss5 else 'explorer'
         dtypes.extend([('CatVersion', object), ('carton', object), ('fieldCadence', object),
                        ('design_vers',object), ('DESIGN_MODE',object),
-                       ('mapper', object), ('program_db', object), ('gaia_id', int), ('v05_rev_mag', bool),
+                       (mapper, object), ('program_db', object), ('gaia_id', int), ('v05_rev_mag', bool),
                        ('EBV_rjce', float),('SFD_EBV',float), ('EBV_BAYESTAR15', float),
                        ('EBV_SIMPLEDUST2023',float),#('EBV_EDENHOFER2023',float),
                        ('EBV_3D',float), ('EBV_3DSRC', object),
@@ -1749,13 +1750,13 @@ def get_supplements(search_table, fieldid, designID=None, rs_plan = None, fps=Fa
 
         if fps:
             for i, row in enumerate(data):
-                if (np.ma.is_masked(data['mapper'].data[i])) or (np.ma.getdata(data['mapper'].data, subok=False)[i] == ''):
+                if (np.ma.is_masked(data[mapper].data[i])) or (np.ma.getdata(data[mapper].data, subok=False)[i] == ''):
                     if row['program'] == 'open_fiber':
-                        search_table[i]['mapper'] = 'open_fiber'
+                        search_table[i][mapper] = 'open_fiber'
                     elif 'ops' in row['program']:
-                        search_table[i]['mapper'] = 'ops'
+                        search_table[i][mapper] = 'ops'
                     else:
-                        search_table[i]['mapper'] = ''
+                        search_table[i][mapper] = ''
 
 
         search_table['catalogid'] = search_table['catalogid'].astype(object)
