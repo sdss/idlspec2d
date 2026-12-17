@@ -30,6 +30,12 @@
         "&layer=ls-dr10&spectra&mark=" ~ ra ~ "," ~ dec ~
         "&zoom=14"
     %}
+    {% set stampLS11 =
+        "https://www.legacysurvey.org/viewer?ra=" ~ ra ~
+        "&dec=" ~ dec ~
+        "&layer=ls-dr11&spectra&mark=" ~ ra ~ "," ~ dec ~
+        "&zoom=14"
+    %}
 
     {% set stamp =
         "http://skyserver.sdss.org/dr16/SkyServerWS/ImgCutout/getjpeg?"
@@ -58,7 +64,9 @@
     {% if lsdr10 %}
         {% set _ = links.append('<a href="' ~ stampLS ~ '">(LS-DR10)</a>') %}
     {% endif %}
-
+    {% if lsdr11 %}
+        {% set _ = links.append('<a href="' ~ stampLS11 ~ '">(LS-DR11)</a>') %}
+    {% endif %}
     {% if twomass %}
         {% set _ = links.append('<a href="' ~ twomass_stamp ~ '">(2MASS)</a>') %}
     {% endif %}

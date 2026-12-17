@@ -82,7 +82,7 @@ plan:
         run_traceplan:                              # Run the traceplan step as part of the plan2d step
     epoch:
 #??        minscience_epoch:                        # Minimum number of science exposures to include epoch in spPlanEpoch (default: 1) 
-        skipepoch:                                  # Skup the spPlanEpoch creation (True/False)
+        skipepoch:                                  # Skip the spPlanEpoch creation (True/False)
         abandoned: True                             # Include "Abandoned" epochs in spPlanEpoch (True/False)
         started:                                    # Include "Started" epochs in spPlanEpoch (True/False)
         min_epoch_length: 1                         # Minimum epoch length to be included in spPlanEpoch (in days; default: 1)
@@ -151,15 +151,15 @@ combine:
     nofcorr:                                        # Skip the step to generate and use the spFluxcorr* files
     minsn2:                                         # Minimum S/N^2 to include science frame in coadd
     bscore:                                         # Fraction of best exposure score to use as a threshold for discarding exposures
-    custom_coadd:
-        end2end:
+    custom_coadd:                                   # Custom Coadd Combine options
+        end2end:                                    # run custom target level coadding end-to-end
 
 #Settings for 1d Spectra Analysis Pipelines
 analyze:                                            
     spec1d: {}                                      # Settings for the main 1d spectral analysis pipeline (spec1d, etc.)
     XCSAO: {}                                       # Settings for the pyXCSAO redshift analysis pipeline   
 
-#Setting for Post Analysis Steps
+#Setting for Post Analysis Steps for field-mjd run
 post:
     fieldlist:
         create: True                                # Create Fieldlist files (always on except for custom coadds)
@@ -177,9 +177,6 @@ post:
         verbose:                                    # Verbose logging for fieldmerge step (True/False)  
         datamodel_file:                             # Data model file for spAll files (if different from default)   
         line_datamodel_file:                        # Data model file for spAllLine files (if different from default)
-        #remerge_fmjd:                              # Remerge a list of field-MJD level spAll files rather than just merging new files (True/False) [deprecated]
-        #remerge_mjd:                               # List of MJDs to remerge rather than just merging new files    [deprecated]
-        #merge_only: True                           # Only merge existing field-MJD level spAll files rather than building new ones from the spectra (True/False) [deprecated]  
         batchwise:                                  
             ndays:                                  # Number of days worth of field-MJD spAll files to merge in each batch (default: None) 
             #limit:                                  # Maximum number of field-MJD spAll files to merge in each batch (default: None) [deprecated]
@@ -188,6 +185,7 @@ post:
     spec:
         plot: True                                  # Create Spectra Preview images (True/False)
         lsdr10:                                     # Add Legacy Survey DR10 links to html preview(True/False) 
+        lsdr11:                                     # Add Legacy Survey DR11 links to html preview(True/False) 
     spCalib:                                        # Settings for spCalib step (if run)
         calib_datamodel:                            # Data model file for spCalib_QA files (if different from default)   
     healpix: {}                                     # Settings for Healpix creation step (if run)

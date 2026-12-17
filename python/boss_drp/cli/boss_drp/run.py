@@ -276,6 +276,7 @@ def run_fieldmerge(ctx, **kwrds):
 @click.option("-p", "--plot", is_flag=True, help="Create spec plots")
 @click.option("-e", "--epoch", is_flag=True, help="Run for epoch Coadds")
 @click.option("--lsdr10", is_flag=True, help="Include Legacy Survey DR10 links on HTML")
+@click.option("--lsdr11", is_flag=True, help="Include Legacy Survey DR11 links on HTML")
 @click.option("--allsky", is_flag=True, help="Reformat for Allsky Custom Coadd")
 @click.pass_context
 def run_reformat(ctx, **kwrds):
@@ -283,7 +284,7 @@ def run_reformat(ctx, **kwrds):
     from boss_drp.post.spSpec_reformat import spSpec_reformat
     args = AttrDict(ctx.params)
     spSpec_reformat(args.topdir, args.run2d, args.run1d, args.field, args.mjd,
-                    plot=args.plot, epoch=args.epoch, lsdr10=args.lsdr10,
+                    plot=args.plot, epoch=args.epoch, lsdr10=args.lsdr10, lsdr11=args.lsdr11,
                     allsky=args.allsky, custom=args.custom)
 
 

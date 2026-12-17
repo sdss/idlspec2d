@@ -214,7 +214,7 @@ def target_index(outdir, mjd, files):
         jinja_data = dict(
             pmjd=f'{mjd}-{targid}',
             files = targfiles, ext='.png',
-            lsdr10=True, use_thumbs=False)
+            lsdr11=True, lsdr10=False, use_thumbs=False)
         
         if lock(ptt.join(targ_outdir, 'tmp-index.html'), pause=10, niter=4):
             try:
@@ -442,7 +442,7 @@ def plot(mjd, expid, obs, ccd_name, sos_dir= None, redo=False, mask_end=False, T
             jinja_data = dict(
                 pmjd=f'{mjd}-{expid}',
                 files = files, ext='.png',
-                lsdr10=True, use_thumbs=False)
+                lsdr11=True, use_thumbs=False)
             
 
             if lock(ptt.join(expoutdir, 'tmp-index.html'), pause=10, niter=4):

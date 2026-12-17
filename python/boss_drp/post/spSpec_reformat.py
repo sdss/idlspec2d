@@ -190,7 +190,7 @@ def set_description(card, h, field_hdr):
         return(h, card,None)
         
 def spSpec_reformat(boss_spectro_redux, run2d, run1d, field, mjd,
-                    plot=False, epoch=False, lsdr10=False,
+                    plot=False, epoch=False, lsdr10=False, lsdr11=False,
                     allsky=False, custom=None):
     if allsky is False:
         field = field_to_string(field)
@@ -341,12 +341,12 @@ def spSpec_reformat(boss_spectro_redux, run2d, run1d, field, mjd,
                     #exit()
                     
     if plot:
-        build_html(specImg_dir, field, mjd, files=files, lsdr10=lsdr10, allsky=allsky)
+        build_html(specImg_dir, field, mjd, files=files, lsdr10=lsdr10, lsdr11=lsdr11, allsky=allsky)
     
     splog.log('Successful completion of spSpec_reformat at '+ time.ctime())
     splog.close()
      
-def build_html(specImg_dir, field, mjd, files=Table(), lsdr10=False, allsky=False):
+def build_html(specImg_dir, field, mjd, files=Table(), lsdr10=False, lsdr11=False, allsky=False):
     if len(files) > 0:
         files["title"] = [name.replace("spec-image-", "") for name in files["name"]]
 
@@ -361,6 +361,7 @@ def build_html(specImg_dir, field, mjd, files=Table(), lsdr10=False, allsky=Fals
         pmjd=pmjd,
         files=files,
         lsdr10=lsdr10,
+        lsdr11=lsdr11,
         width=None,
         use_thumbs=True)
     
