@@ -1,9 +1,12 @@
-from sdss_semaphore.targeting import TargetingFlags
+from sdss_semaphore.targeting import TargetingFlags, SDSS6_TargetingFlags
 import re
 
-def get_TargetingFlags_meta(*kwrds, **args):
+def get_TargetingFlags_meta(survey, *kwrds, **args):
     #if need sdss6, pass survey=sdss6 or sdss-vi or sdssvi (case insensitive)
-    tfs = TargetingFlags(**args)
+    if survey.lower in ['sdss6', 'sdss-vi', 'sdssvi']:
+        tfs = SDSS6_TargetingFlags(**args)
+    else:
+        tfs = TargetingFlags(**args)
     sem_opts = {}
     try:
         survey = tfs.survey

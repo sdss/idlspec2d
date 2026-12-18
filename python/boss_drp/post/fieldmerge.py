@@ -501,7 +501,7 @@ def fieldmerge(run2d=getenv('RUN2D'), indir= getenv('BOSS_SPECTRO_REDUX'),
         survey = card2survey(card)
         
         if survey:
-            _ver,_,opts = get_TargetingFlags_meta(survey=survey)
+            _ver,_,opts = get_TargetingFlags_meta(survey)
             SDSSC2BV[opts.get('VER_NAME','SDSSC2BV')] = _ver
 
     fieldlist_name.build(indir, run2d, epoch=epoch, custom_name=custom)

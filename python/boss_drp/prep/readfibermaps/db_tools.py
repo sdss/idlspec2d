@@ -34,7 +34,7 @@ if not MOUNTAIN:
         no_db_poss = True
     else:
         no_db_poss = False
-    from sdss_semaphore.targeting import TargetingFlags
+    from sdss_semaphore.targeting import TargetingFlags, SDSS6_TargetingFlags
     try:
         from  sdss_semaphore.targeting import logger as sem_log
         splog.add_external_handlers(sem_log.name)
@@ -970,7 +970,10 @@ def get_targetflags(search_table, data, db=True, release='sdsswork', V_TARG='*',
             flags_dict[sdss_id]
             pks_dict[sdss_id]
         except KeyError:
-            flags_dict[sdss_id] = TargetingFlags(**sem_opts)
+            if survey == 'SDSS5':
+                flags_dict[sdss_id] = TargetingFlags(**sem_opts)
+            elif survey == 'SDSS6':
+                flags_dict[sdss_id] = SDSS6_TargetingFlags(**sem_opts)
             pks_dict[sdss_id] = []
 
         try:
@@ -985,8 +988,11 @@ def get_targetflags(search_table, data, db=True, release='sdsswork', V_TARG='*',
     # - one for all our targeting flags
 
     sdss_ids = list(flags_dict.keys())
-    flags =TargetingFlags(list(flags_dict.values()),**sem_opts)
-    
+    if survey == 'SDSS5':
+        flags =TargetingFlags(list(flags_dict.values()),**sem_opts)
+    elif survey == 'SDSS6':
+        flags =SDSS6_TargetingFlags(list(flags_dict.values()),**sem_opts)
+
     # A sanity check.
     for carton_pk, count in flags.count_by_attribute("carton_pk", skip_empty=True).items():
         assert count == len(manual_counts[carton_pk])
