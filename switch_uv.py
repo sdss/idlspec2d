@@ -83,7 +83,11 @@ GIT_SOURCES = {
     },
     "sdss-slurm": {
         "git": "ssh://git@github.com/sdss/slurm.git",
-        "rev": "as5",
+        "rev": "sdss6",
+    },
+    "sdss-semaphore": {
+        "git": "ssh://git@github.com/sdss/semaphore.git",
+        "rev": "sdss6",
     },
 }
 
@@ -137,7 +141,8 @@ def switch_sources(environment):
                         source,
                     ]
                 else:
-                    sources.setdefault(package, []).append(source)
+                    # sources.setdefault(package, []).append(source)
+                    sources[package] = [source]
 
                 print(f"Local ({extra}): {package} -> {path}")
 
@@ -196,4 +201,6 @@ if __name__ == "__main__":
         else:
             SDSS_Softwaredir = os.getenv('SDSS_SOFTWARE_DIR', '$HOME/github/')
             os.environ['SDSS_SOFTWARE_DIR'] = SDSS_Softwaredir
+    else:
+        os.environ['SDSS_SOFTWARE_DIR'] = args.dev_dir
     switch_sources(args.environment)

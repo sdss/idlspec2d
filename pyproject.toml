@@ -106,7 +106,8 @@ BOSS_log = "boss_drp.cli.SOS:run_log"
 
 [tool.uv.sources]
 PyAstronomy = { git = "https://github.com/sczesla/PyAstronomy.git", rev = "ed5065fe057364495f8df79c0a990aaf15d67414" }
-sdss-slurm = { git = "ssh://git@github.com/sdss/slurm.git", rev = "as5" }
+sdss-slurm = { git = "ssh://git@github.com/sdss/slurm.git", rev = "sdss6" }
+sdss-semaphore = { git = "ssh://git@github.com/sdss/semaphore.git", rev = "sdss6" }
 
 [tool.uv]
 conflicts = [
